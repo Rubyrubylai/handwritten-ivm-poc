@@ -88,6 +88,19 @@ This gives both methods the same initial data and source changes.
 | `apply.sql` | Writes the changes to the MV. |
 | `verify.sql` | Verifies MV results. |
 
+## OpenIVM reference path
+
+[OpenIVM running-sum pseudo-SQL](reference/openivm_running_sum.sql) shows how
+native OpenIVM refreshes the same running total. By default it recomputes
+affected accounts. The opt-in append path seeds each eligible account from its
+last stored running total and computes a window over just the new rows.
+
+To try the reference, run `.read reference/openivm_running_sum.sql` immediately
+after `.read delta.sql`, then run `.read verify.sql`. For an insert-only batch,
+enable the append path in this reference with
+`SET VARIABLE openivm_running_window_incremental = true;` before reading the
+reference file. A batch with deletions or updates uses recomputation.
+
 ## Compare maintenance performance with Python
 
 Open a terminal in the project directory and run:

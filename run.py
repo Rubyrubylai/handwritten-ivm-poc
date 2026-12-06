@@ -10,14 +10,14 @@ import subprocess
 HERE = Path(__file__).resolve().parent
 
 
-def timed_sql(sql):
-    return ("SELECT 'REFRESH_BEGIN', epoch_us(get_current_timestamp());\n"
-            + sql + "\nSELECT 'REFRESH_END', epoch_us(get_current_timestamp());\n")
+def timed_sql(sql, marker="REFRESH"):
+    return (f"SELECT '{marker}_BEGIN', epoch_us(get_current_timestamp());\n"
+            + sql + f"\nSELECT '{marker}_END', epoch_us(get_current_timestamp());\n")
 
 
-def elapsed_ms(output):
-    begin = re.search(r"^REFRESH_BEGIN\|(\d+)$", output, re.M)
-    end = re.search(r"^REFRESH_END\|(\d+)$", output, re.M)
+def elapsed_ms(output, marker="REFRESH"):
+    begin = re.search(rf"^{marker}_BEGIN\|(\d+)$", output, re.M)
+    end = re.search(rf"^{marker}_END\|(\d+)$", output, re.M)
     if begin is None or end is None:
         raise RuntimeError(f"Missing timing markers:\n{output}")
     return (int(end[1]) - int(begin[1])) / 1000
@@ -26,6 +26,8 @@ def elapsed_ms(output):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--repeats", type=int, default=5)
+    parser.add_argument("--tpcdi", action="store_true",
+                        help="Use TPC-DI Batch1/2/3 from this project's data directory")
     args = parser.parse_args()
     cli = shutil.which("duckdb")
     if not cli:
@@ -33,44 +35,71 @@ def main():
     if args.repeats < 1:
         parser.error("--repeats must be positive")
 
+    if args.tpcdi:
+        data_dir = HERE / "data"
+        for batch in (1, 2, 3):
+            source = data_dir / f"Batch{batch}" / "CashTransaction.txt"
+            if not source.is_file() or source.stat().st_size == 0:
+                parser.error(f"Missing or empty TPC-DI source: {source}")
+        path_sql = str(data_dir).replace("'", "''")
+        setup = f"SET VARIABLE tpcdi_dir = '{path_sql}';\n"
+        setup += (HERE / "prepare_data/tpcdi/setup.sql").read_text()
+        batches = [
+            (f"Batch{batch}", f"SET VARIABLE tpcdi_batch = {batch};\n"
+             + (HERE / "prepare_data/tpcdi/insert.sql").read_text())
+            for batch in (2, 3)
+        ]
+    else:
+        setup = (HERE / "prepare_data/syn/setup.sql").read_text()
+        batches = [("synthetic", (HERE / "prepare_data/syn/insert.sql").read_text())]
+
     methods = sorted((HERE / "maintenance").glob("*.sql"))
     if not methods:
         parser.error("Add at least one handwritten maintenance/*.sql file")
 
     print(subprocess.check_output([cli, "-version"], text=True).strip())
 
-    samples = {method.stem: [] for method in methods}
+    if args.tpcdi:
+        print(f"TPC-DI CashTransaction: {data_dir}")
+        print("Batch1 initializes the MV; Batch2 and Batch3 are applied in sequence.")
+
+    samples = {(batch, method.stem): [] for batch, _ in batches for method in methods}
     rng = random.Random(42)
     for repeat in range(args.repeats + 1):
         order = list(methods)
         rng.shuffle(order)
 
         for method in order:
-            sql = (HERE / "setup.sql").read_text() + "\n"
-            sql += (HERE / "snapshot.sql").read_text() + "\n"
-            sql += (HERE / "insert.sql").read_text() + "\n"
+            sql = setup + "\n"
             maintenance = ((HERE / "delta.sql").read_text() + "\n"
                            + method.read_text() + "\n"
                            + (HERE / "apply.sql").read_text())
-            sql += timed_sql(maintenance)
-            sql += (HERE / "verify.sql").read_text()
+            for batch, changes in batches:
+                sql += (HERE / "snapshot.sql").read_text() + "\n"
+                sql += changes + "\n"
+                sql += timed_sql(maintenance, marker=f"REFRESH_{batch}")
+                sql += (HERE / "verify.sql").read_text() + "\n"
+                sql += "DROP TABLE sales_before;\n"
             result = subprocess.run(
                 [cli, "-no-init", "-bail", "-list", "-noheader", ":memory:"],
                 input=sql, text=True, capture_output=True, cwd=HERE,
             )
 
-            if result.returncode or not re.search(r"^PASS$", result.stdout, re.M):
+            if result.returncode or len(re.findall(r"^PASS$", result.stdout, re.M)) != len(batches):
                 raise RuntimeError(f"{method.name} failed:\n{result.stdout}\n{result.stderr}")
 
-            refresh = elapsed_ms(result.stdout)
-            if repeat:
-                samples[method.stem].append(refresh)
-            label = "warmup" if repeat == 0 else f"run {repeat}"
-            print(f"{label:7s} {method.stem:12s} refresh={refresh:.3f} ms  PASS", flush=True)
+            for batch, _ in batches:
+                refresh = elapsed_ms(result.stdout, marker=f"REFRESH_{batch}")
+                if repeat:
+                    samples[batch, method.stem].append(refresh)
+                label = "warmup" if repeat == 0 else f"run {repeat}"
+                batch_label = f"{batch} " if args.tpcdi else ""
+                print(f"{label:7s} {batch_label}{method.stem:12s} refresh={refresh:.3f} ms  PASS", flush=True)
 
     print("\nMedian maintenance time:")
-    for name, values in samples.items():
-        print(f"{name:12s} refresh={statistics.median(values):.3f} ms")
+    for (batch, name), values in samples.items():
+        batch_label = f"{batch} " if args.tpcdi else ""
+        print(f"{batch_label}{name:12s} refresh={statistics.median(values):.3f} ms")
 
 
 if __name__ == "__main__":

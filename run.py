@@ -72,8 +72,7 @@ def main():
         for method in order:
             sql = setup + "\n"
             maintenance = ((HERE / "delta.sql").read_text() + "\n"
-                           + method.read_text() + "\n"
-                           + (HERE / "apply.sql").read_text())
+                           + method.read_text())
             for batch, changes in batches:
                 sql += (HERE / "snapshot.sql").read_text() + "\n"
                 sql += changes + "\n"

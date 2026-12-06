@@ -1,4 +1,4 @@
--- Simplified native OpenIVM refresh for the PoC's cumulative SUM.
+-- Simplified OpenIVM reference with an append optimization for cumulative SUM.
 -- Run after delta.sql. sales has the new rows, mv has the old result,
 -- and signed_delta stands in for OpenIVM's logged inserts and deletes.
 -- The example assumes a unique id and non-null account and amount.
@@ -8,7 +8,6 @@ WITH incoming AS (
     SELECT account, MIN(id) AS first_id
     FROM signed_delta
     WHERE w > 0
-      AND COALESCE(getvariable('openivm_running_window_incremental'), false)
       AND NOT EXISTS (SELECT 1 FROM signed_delta WHERE w < 0)
     GROUP BY account
 ), prior AS (
@@ -22,7 +21,6 @@ FROM incoming i LEFT JOIN prior p USING (account)
 WHERE p.last_id IS NULL OR i.first_id > p.last_id;
 
 -- Recompute affected accounts unless all their changes qualify for append.
--- With the setting off (the default), this includes every affected account.
 CREATE TEMP TABLE rebuild_accounts AS
 SELECT account FROM signed_delta
 EXCEPT
@@ -52,4 +50,7 @@ WHERE d.w > 0;
 
 DROP TABLE append_seeds;
 DROP TABLE rebuild_accounts;
+DROP TABLE delta_amounts;
+DROP TABLE changed_ids;
+DROP TABLE signed_delta;
 COMMIT;

@@ -71,8 +71,9 @@ def main():
 
         for method in order:
             sql = setup + "\n"
-            maintenance = ((HERE / "delta.sql").read_text() + "\n"
-                           + method.read_text())
+            maintenance = method.read_text()
+            if method.stem != "full_recompute":
+                maintenance = (HERE / "delta.sql").read_text() + "\n" + maintenance
             for batch, changes in batches:
                 sql += (HERE / "snapshot.sql").read_text() + "\n"
                 sql += changes + "\n"
@@ -96,9 +97,20 @@ def main():
                 print(f"{label:7s} {batch_label}{method.stem:12s} refresh={refresh:.3f} ms  PASS", flush=True)
 
     print("\nMedian maintenance time:")
-    for (batch, name), values in samples.items():
-        batch_label = f"{batch} " if args.tpcdi else ""
-        print(f"{batch_label}{name:12s} refresh={statistics.median(values):.3f} ms")
+    headers = ["Method"] + [f"{batch} (ms)" if args.tpcdi else "Refresh (ms)"
+                            for batch, _ in batches]
+    rows = [[method.stem] + [f"{statistics.median(samples[batch, method.stem]):.3f}"
+                            for batch, _ in batches] for method in methods]
+    widths = [max(len(cell) for cell in column) for column in zip(headers, *rows)]
+    border = "+-" + "-+-".join("-" * width for width in widths) + "-+"
+    print(border)
+    print("| " + " | ".join(cell.ljust(width) for cell, width in zip(headers, widths)) + " |")
+    print(border)
+    for row in rows:
+        cells = [row[0].ljust(widths[0])] + [cell.rjust(width)
+                  for cell, width in zip(row[1:], widths[1:])]
+        print("| " + " | ".join(cells) + " |")
+    print(border)
 
 
 if __name__ == "__main__":

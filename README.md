@@ -18,12 +18,14 @@ The current query computes a cumulative SUM for each `account`, ordered by `id`.
 | `maintenance/range_join.sql` | Calculates and writes MV changes using range JOIN. |
 | `maintenance/openivm_recompute.sql` | Simplified OpenIVM reference: recomputes affected accounts. |
 | `maintenance/openivm_append.sql` | Simplified OpenIVM reference: incrementally handles tail inserts, otherwise recomputes affected accounts. |
+| `maintenance/full_recompute.sql` | Baseline: clears and rebuilds the entire MV from `mv_query`. |
 | `verify.sql` | Checks MV equality against a full recomputation. |
 | `run.py` | Runs all maintenance methods, verifies results, and reports median refresh times. |
 
 `delta.sql` starts the transaction and prepares the delta. Each maintenance file
 writes the MV changes, cleans up temporary tables, and commits the transaction.
 Run both files in the same connection; there is no separate apply step.
+The full-recompute baseline starts its own transaction and runs without `delta.sql`.
 
 ## Run the benchmark
 
@@ -61,6 +63,9 @@ From the project directory, open DuckDB:
 ```bash
 duckdb -no-init :memory:
 ```
+
+For the full-recompute baseline, use `maintenance/full_recompute.sql` instead of
+the selected maintenance file below, and skip `.read delta.sql` for every batch.
 
 ### Synthetic data
 

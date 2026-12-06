@@ -1,4 +1,4 @@
-SET threads = 1;
+SET threads = 4;
 SET preserve_insertion_order = true;
 
 -- Historical files have four columns; incremental files add CDC_FLAG and CDC_DSN.

@@ -28,15 +28,23 @@ def main():
     parser.add_argument("--repeats", type=int, default=5)
     parser.add_argument("--tpcdi", action="store_true",
                         help="Use TPC-DI Batch1/2/3 from this project's data directory")
+    parser.add_argument("--sf", type=int,
+                        help="TPC-DI scale factor; reads data/sfN (default: 3 with --tpcdi)")
     args = parser.parse_args()
     cli = shutil.which("duckdb")
     if not cli:
         parser.error("DuckDB CLI not found; make sure duckdb is available in PATH")
     if args.repeats < 1:
         parser.error("--repeats must be positive")
+    if args.sf is not None:
+        if not args.tpcdi:
+            parser.error("--sf requires --tpcdi")
+        if args.sf < 3:
+            parser.error("--sf must be at least 3")
 
     if args.tpcdi:
-        data_dir = HERE / "data"
+        sf = args.sf if args.sf is not None else 3
+        data_dir = HERE / "data" / f"sf{sf}"
         for batch in (1, 2, 3):
             source = data_dir / f"Batch{batch}" / "CashTransaction.txt"
             if not source.is_file() or source.stat().st_size == 0:
@@ -60,7 +68,7 @@ def main():
     print(subprocess.check_output([cli, "-version"], text=True).strip())
 
     if args.tpcdi:
-        print(f"TPC-DI CashTransaction: {data_dir}")
+        print(f"TPC-DI CashTransaction (SF{sf}): {data_dir}")
         print("Batch1 initializes the MV; Batch2 and Batch3 are applied in sequence.")
 
     samples = {(batch, method.stem): [] for batch, _ in batches for method in methods}

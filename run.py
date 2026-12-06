@@ -25,6 +25,8 @@ def elapsed_ms(output, marker="REFRESH"):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--query", choices=("window", "aggregate"), default="window",
+                        help="MV query to benchmark (default: window)")
     parser.add_argument("--repeats", type=int, default=5)
     parser.add_argument("--tpcdi", action="store_true",
                         help="Use TPC-DI Batch1/2/3 from this project's data directory")
@@ -61,9 +63,11 @@ def main():
         setup = (HERE / "prepare_data/syn/setup.sql").read_text()
         batches = [("synthetic", (HERE / "prepare_data/syn/insert.sql").read_text())]
 
-    methods = sorted((HERE / "maintenance").glob("*.sql"))
+    workload_dir = HERE / args.query
+    setup += "\n" + (workload_dir / "setup.sql").read_text()
+    methods = sorted((workload_dir / "maintenance").glob("*.sql"))
     if not methods:
-        parser.error("Add at least one handwritten maintenance/*.sql file")
+        parser.error(f"Add at least one handwritten {args.query}/maintenance/*.sql file")
 
     print(subprocess.check_output([cli, "-version"], text=True).strip())
 
@@ -71,9 +75,16 @@ def main():
         print(f"TPC-DI CashTransaction (SF{sf}): {data_dir}")
         print("Batch1 initializes the MV; Batch2 and Batch3 are applied in sequence.")
 
+    title = ("Running-window MV" if args.query == "window"
+             else "Grouped SUM MV (GROUP BY id, account)")
+    run_workload(cli, setup, batches, methods, workload_dir, args.repeats, args.tpcdi, title)
+
+
+def run_workload(cli, setup, batches, methods, workload_dir, repeats, tpcdi, title):
+    print(f"\n{title}", flush=True)
     samples = {(batch, method.stem): [] for batch, _ in batches for method in methods}
     rng = random.Random(42)
-    for repeat in range(args.repeats + 1):
+    for repeat in range(repeats + 1):
         order = list(methods)
         rng.shuffle(order)
 
@@ -81,12 +92,12 @@ def main():
             sql = setup + "\n"
             maintenance = method.read_text()
             if method.stem != "full_recompute":
-                maintenance = (HERE / "delta.sql").read_text() + "\n" + maintenance
+                maintenance = (workload_dir / "delta.sql").read_text() + "\n" + maintenance
             for batch, changes in batches:
                 sql += (HERE / "snapshot.sql").read_text() + "\n"
                 sql += changes + "\n"
                 sql += timed_sql(maintenance, marker=f"REFRESH_{batch}")
-                sql += (HERE / "verify.sql").read_text() + "\n"
+                sql += (workload_dir / "verify.sql").read_text() + "\n"
                 sql += "DROP TABLE sales_before;\n"
             result = subprocess.run(
                 [cli, "-no-init", "-bail", "-list", "-noheader", ":memory:"],
@@ -101,11 +112,11 @@ def main():
                 if repeat:
                     samples[batch, method.stem].append(refresh)
                 label = "warmup" if repeat == 0 else f"run {repeat}"
-                batch_label = f"{batch} " if args.tpcdi else ""
+                batch_label = f"{batch} " if tpcdi else ""
                 print(f"{label:7s} {batch_label}{method.stem:12s} refresh={refresh:.3f} ms  PASS", flush=True)
 
     print("\nMedian maintenance time:")
-    headers = ["Method"] + [f"{batch} (ms)" if args.tpcdi else "Refresh (ms)"
+    headers = ["Method"] + [f"{batch} (ms)" if tpcdi else "Refresh (ms)"
                             for batch, _ in batches]
     rows = [[method.stem] + [f"{statistics.median(samples[batch, method.stem]):.3f}"
                             for batch, _ in batches] for method in methods]

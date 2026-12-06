@@ -39,13 +39,3 @@ FROM source;
 CREATE TABLE sales (id BIGINT PRIMARY KEY, account BIGINT NOT NULL, amount BIGINT NOT NULL);
 INSERT INTO sales
 SELECT id, account, amount FROM cash_transactions WHERE batch = 1;
-
-CREATE VIEW mv_query AS
-SELECT id, account, amount,
-       SUM(amount) OVER (
-           PARTITION BY account ORDER BY id
-           ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW
-       ) AS running_total
-FROM sales;
-
-CREATE TABLE mv AS SELECT * FROM mv_query;

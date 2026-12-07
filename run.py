@@ -91,11 +91,11 @@ def run_workload(cli, setup, batches, methods, workload_dir, repeats, tpcdi, tit
         for method in order:
             sql = setup + "\n"
             maintenance = method.read_text()
-            if method.stem != "full_recompute":
-                maintenance = (workload_dir / "delta.sql").read_text() + "\n" + maintenance
             for batch, changes in batches:
                 sql += (HERE / "snapshot.sql").read_text() + "\n"
                 sql += changes + "\n"
+                if method.stem != "full_recompute":
+                    sql += (workload_dir / "delta.sql").read_text() + "\n"
                 sql += timed_sql(maintenance, marker=f"REFRESH_{batch}")
                 sql += (workload_dir / "verify.sql").read_text() + "\n"
                 sql += "DROP TABLE sales_before;\n"

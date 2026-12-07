@@ -3,6 +3,8 @@
 -- and signed_delta stands in for OpenIVM's logged inserts and deletes.
 -- The example assumes a unique id and non-null account and amount.
 
+BEGIN TRANSACTION;
+
 CREATE TEMP TABLE append_seeds AS
 WITH incoming AS (
     SELECT account, MIN(id) AS first_id
@@ -50,7 +52,5 @@ WHERE d.w > 0;
 
 DROP TABLE append_seeds;
 DROP TABLE rebuild_accounts;
-DROP TABLE delta_amounts;
-DROP TABLE changed_ids;
 DROP TABLE signed_delta;
 COMMIT;

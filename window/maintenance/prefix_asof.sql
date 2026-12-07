@@ -1,4 +1,13 @@
 -- precompute cumulative deltas so each MV row can look up its adjustment
+BEGIN TRANSACTION;
+
+CREATE TEMP TABLE changed_ids AS SELECT DISTINCT id FROM signed_delta;
+-- group signed deltas by partition key (account) and ordering key (id)
+CREATE TEMP TABLE delta_amounts AS
+SELECT account, id, SUM(w * amount) AS change
+FROM signed_delta GROUP BY account, id
+HAVING SUM(w * amount) <> 0;
+
 CREATE TEMP TABLE delta_prefix AS
 SELECT account, id,
        SUM(change) OVER (

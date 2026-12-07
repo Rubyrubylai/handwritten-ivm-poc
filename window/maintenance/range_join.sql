@@ -1,4 +1,13 @@
 -- for rows whose values have not changed directly
+BEGIN TRANSACTION;
+
+CREATE TEMP TABLE changed_ids AS SELECT DISTINCT id FROM signed_delta;
+-- group signed deltas by partition key (account) and ordering key (id)
+CREATE TEMP TABLE delta_amounts AS
+SELECT account, id, SUM(w * amount) AS change
+FROM signed_delta GROUP BY account, id
+HAVING SUM(w * amount) <> 0;
+
 CREATE TEMP TABLE adjustments AS
 SELECT m.id, SUM(d.change) AS adjustment
 FROM mv m JOIN delta_amounts d ON m.account = d.account AND d.id <= m.id

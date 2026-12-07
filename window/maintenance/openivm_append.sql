@@ -1,8 +1,3 @@
--- Simplified OpenIVM reference with an append optimization for cumulative SUM.
--- Run after delta.sql. sales has the new rows, mv has the old result,
--- and signed_delta stands in for OpenIVM's logged inserts and deletes.
--- The example assumes a unique id and non-null account and amount.
-
 BEGIN TRANSACTION;
 
 CREATE TEMP TABLE append_seeds AS

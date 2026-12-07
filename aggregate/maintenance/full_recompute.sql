@@ -1,4 +1,3 @@
--- Rebuild the same physical state, without delta preparation.
 BEGIN TRANSACTION;
 DELETE FROM mv_sum_state;
 INSERT INTO mv_sum_state

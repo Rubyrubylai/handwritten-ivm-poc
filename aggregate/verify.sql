@@ -1,4 +1,3 @@
--- Check both the visible result and internal state outside maintenance timing.
 SELECT CASE WHEN NOT EXISTS (
     (SELECT * FROM mv_sum EXCEPT ALL SELECT * FROM mv_sum_query)
     UNION ALL

@@ -1,6 +1,3 @@
--- Simplified OpenIVM reference: recompute all rows in affected accounts.
--- Run after delta.sql has prepared the delta tables.
--- This rebuilds affected accounts, not the entire MV.
 BEGIN TRANSACTION;
 
 CREATE TEMP TABLE rebuild_accounts AS

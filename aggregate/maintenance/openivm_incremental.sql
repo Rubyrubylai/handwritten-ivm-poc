@@ -1,6 +1,4 @@
--- Handwritten reference to OpenIVM CompileAggregateGroups, not an extension run.
 -- sales.amount is NOT NULL, so no additional non-null count is needed.
--- Run after aggregate/delta.sql.
 BEGIN TRANSACTION;
 
 WITH refresh_cte AS (

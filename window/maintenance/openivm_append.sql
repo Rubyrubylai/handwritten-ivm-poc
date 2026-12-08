@@ -6,18 +6,18 @@ WITH incoming AS (
     FROM signed_delta
     WHERE w > 0
       AND NOT EXISTS (SELECT 1 FROM signed_delta WHERE w < 0)
-    GROUP BY account
+    GROUP BY account -- only new added
 ), prior AS (
     SELECT m.account, MAX(m.id) AS last_id,
-           MAX_BY(m.running_total, m.id) AS prior_total
+           MAX_BY(m.running_total, m.id) AS prior_total -- return total that id is max
     FROM mv m JOIN incoming i USING (account)
     GROUP BY m.account
 )
 SELECT i.account, COALESCE(p.prior_total, 0) AS prior_total
 FROM incoming i LEFT JOIN prior p USING (account)
-WHERE p.last_id IS NULL OR i.first_id > p.last_id;
+WHERE p.last_id IS NULL OR i.first_id > p.last_id; -- because it is ORDER BY id
 
--- Recompute affected accounts unless all their changes qualify for append.
+-- recomputation
 CREATE TEMP TABLE rebuild_accounts AS
 SELECT account FROM signed_delta
 EXCEPT
@@ -34,8 +34,7 @@ SELECT id, account, amount,
 FROM sales
 WHERE account IN (SELECT account FROM rebuild_accounts);
 
--- The window runs over the incoming rows only. Each account contributes
--- one prior total, joined by account equality.
+-- do append
 INSERT INTO mv
 SELECT d.id, d.account, d.amount,
        s.prior_total + SUM(d.amount) OVER (

@@ -14,7 +14,13 @@ following commands from the project directory.
 python3 run.py --query window --repeats 10
 ```
 
-`--query` accepts `window` or `aggregate` and defaults to `window`.
+`--query` accepts a folder path (relative to this project or absolute) and defaults
+to `window`. The folder must contain `setup.sql`, `delta.sql`, `verify.sql`, and
+`maintenance/*.sql`. For example:
+
+```bash
+python3 run.py --query window_rolling_count --repeats 10
+```
 
 ### Run with TPC-DI data
 

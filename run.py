@@ -25,14 +25,21 @@ def elapsed_ms(output, marker="REFRESH"):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--query", choices=("window", "aggregate"), default="window",
-                        help="MV query to benchmark (default: window)")
+    parser.add_argument("--query", default="window", metavar="FOLDER",
+                        help="Query folder, absolute or relative to this project (default: window)")
     parser.add_argument("--repeats", type=int, default=5)
     parser.add_argument("--tpcdi", action="store_true",
                         help="Use TPC-DI Batch1/2/3 from this project's data directory")
     parser.add_argument("--sf", type=int,
                         help="TPC-DI scale factor; reads data/sfN (default: 3 with --tpcdi)")
     args = parser.parse_args()
+    workload_dir = (HERE / Path(args.query).expanduser()).resolve()
+    for filename in ("setup.sql", "delta.sql", "verify.sql"):
+        if not (workload_dir / filename).is_file():
+            parser.error(f"Missing query file: {workload_dir / filename}")
+    methods = sorted((workload_dir / "maintenance").glob("*.sql"))
+    if not methods:
+        parser.error(f"Add at least one SQL file under {workload_dir / 'maintenance'}")
     cli = shutil.which("duckdb")
     if not cli:
         parser.error("DuckDB CLI not found; make sure duckdb is available in PATH")
@@ -63,11 +70,7 @@ def main():
         setup = (HERE / "prepare_data/syn/setup.sql").read_text()
         batches = [("synthetic", (HERE / "prepare_data/syn/insert.sql").read_text())]
 
-    workload_dir = HERE / args.query
     setup += "\n" + (workload_dir / "setup.sql").read_text()
-    methods = sorted((workload_dir / "maintenance").glob("*.sql"))
-    if not methods:
-        parser.error(f"Add at least one handwritten {args.query}/maintenance/*.sql file")
 
     print(subprocess.check_output([cli, "-version"], text=True).strip())
 
@@ -75,8 +78,9 @@ def main():
         print(f"TPC-DI CashTransaction (SF{sf}): {data_dir}")
         print("Batch1 initializes the MV; Batch2 and Batch3 are applied in sequence.")
 
-    title = ("Running-window MV" if args.query == "window"
-             else "Grouped SUM MV (GROUP BY id, account)")
+    title = {"window": "Running-window MV",
+             "aggregate": "Grouped SUM MV (GROUP BY id, account)"}.get(
+                 workload_dir.name, f"MV query: {workload_dir.name}")
     run_workload(cli, setup, batches, methods, workload_dir, args.repeats, args.tpcdi, title)
 
 

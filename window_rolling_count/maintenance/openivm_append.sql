@@ -9,11 +9,11 @@ WITH incoming AS (
     GROUP BY account -- only new added
 ), prior AS (
     SELECT m.account, MAX(m.id) AS last_id,
-           MAX_BY(m.running_total, m.id) AS prior_total -- return total that id is max
+           MAX_BY(m.running_count, m.id) AS prior_count -- count at the largest id
     FROM mv m JOIN incoming i USING (account)
     GROUP BY m.account
 )
-SELECT i.account, COALESCE(p.prior_total, 0) AS prior_total
+SELECT i.account, COALESCE(p.prior_count, 0) AS prior_count
 FROM incoming i LEFT JOIN prior p USING (account)
 WHERE p.last_id IS NULL OR i.first_id > p.last_id; -- because it is ORDER BY id
 
@@ -30,17 +30,17 @@ SELECT id, account, amount,
        COUNT(amount) OVER (
            PARTITION BY account ORDER BY id
            ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW
-       ) AS running_total
+       ) AS running_count
 FROM sales
 WHERE account IN (SELECT account FROM rebuild_accounts);
 
 -- do append
 INSERT INTO mv
 SELECT d.id, d.account, d.amount,
-       s.prior_total + COUNT(d.amount) OVER (
+       s.prior_count + COUNT(d.amount) OVER (
            PARTITION BY d.account ORDER BY d.id
            ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW
-       ) AS running_total
+       ) AS running_count
 FROM signed_delta d JOIN append_seeds s USING (account)
 WHERE d.w > 0;
 

@@ -10,7 +10,7 @@ SELECT id, account, amount,
        COUNT(amount) OVER (
            PARTITION BY account ORDER BY id
            ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW
-       ) AS running_total
+       ) AS running_count
 FROM sales
 WHERE account IN (SELECT account FROM rebuild_accounts);
 

@@ -28,11 +28,23 @@ def main():
     parser.add_argument("--query", default="window", metavar="FOLDER",
                         help="Query folder, absolute or relative to this project (default: window)")
     parser.add_argument("--repeats", type=int, default=5)
+    parser.add_argument("--data", default="syn", metavar="FOLDER",
+                        help="Data folder under prepare_data/; with --tpcdi, "
+                             "amount_updates uses Batch1 plus artificial updates")
+    parser.add_argument("--rows", type=int, default=10000,
+                        help="Synthetic source rows for --data amount_updates (default: 10000)")
+    parser.add_argument("--changes", type=int, default=10,
+                        help="Updated rows per artificial batch for --data amount_updates (default: 10)")
+    parser.add_argument("--batches", type=int, default=1,
+                        help="Artificial change batches (default: 1)")
+    parser.add_argument("--preceding", type=int, default=2,
+                        help="frame_preceding for configurable ROWS workloads (default: 2)")
     parser.add_argument("--tpcdi", action="store_true",
-                        help="Use TPC-DI Batch1/2/3 from this project's data directory")
+                        help="Use TPC-DI data; --data amount_updates initializes from Batch1 only")
     parser.add_argument("--sf", type=int,
                         help="TPC-DI scale factor; reads data/sfN (default: 3 with --tpcdi)")
     args = parser.parse_args()
+    tpcdi_amount_updates = args.tpcdi and args.data == "amount_updates"
     workload_dir = (HERE / Path(args.query).expanduser()).resolve()
     for filename in ("setup.sql", "delta.sql", "verify.sql"):
         if not (workload_dir / filename).is_file():
@@ -45,6 +57,12 @@ def main():
         parser.error("DuckDB CLI not found; make sure duckdb is available in PATH")
     if args.repeats < 1:
         parser.error("--repeats must be positive")
+    if args.rows < 1 or args.changes < 1 or (not args.tpcdi and args.changes > args.rows):
+        parser.error("Require positive rows/changes, and changes <= rows for synthetic input")
+    if args.batches < 1 or args.preceding < 0:
+        parser.error("Require positive batches and non-negative preceding")
+    if args.tpcdi and not tpcdi_amount_updates and (args.data != "syn" or args.batches != 1):
+        parser.error("With --tpcdi, --data amount_updates selects artificial updates; otherwise use native batches")
     if args.sf is not None:
         if not args.tpcdi:
             parser.error("--sf requires --tpcdi")
@@ -54,29 +72,53 @@ def main():
     if args.tpcdi:
         sf = args.sf if args.sf is not None else 3
         data_dir = HERE / "data" / f"sf{sf}"
-        for batch in (1, 2, 3):
+        for batch in ((1,) if tpcdi_amount_updates else (1, 2, 3)):
             source = data_dir / f"Batch{batch}" / "CashTransaction.txt"
             if not source.is_file() or source.stat().st_size == 0:
                 parser.error(f"Missing or empty TPC-DI source: {source}")
         path_sql = str(data_dir).replace("'", "''")
         setup = f"SET VARIABLE tpcdi_dir = '{path_sql}';\n"
-        setup += (HERE / "prepare_data/tpcdi/setup.sql").read_text()
-        batches = [
-            (f"Batch{batch}", f"SET VARIABLE tpcdi_batch = {batch};\n"
-             + (HERE / "prepare_data/tpcdi/insert.sql").read_text())
-            for batch in (2, 3)
-        ]
+        if tpcdi_amount_updates:
+            setup += f"SET VARIABLE amount_updates = {args.changes};\n"
+            setup += (HERE / "prepare_data/tpcdi/setup_batch1.sql").read_text()
+            changes = (HERE / "prepare_data/amount_updates/insert.sql").read_text()
+        else:
+            setup += (HERE / "prepare_data/tpcdi/setup.sql").read_text()
+            batches = [
+                (f"Batch{batch}", f"SET VARIABLE tpcdi_batch = {batch};\n"
+                 + (HERE / "prepare_data/tpcdi/insert.sql").read_text())
+                for batch in (2, 3)
+            ]
     else:
-        setup = (HERE / "prepare_data/syn/setup.sql").read_text()
-        batches = [("synthetic", (HERE / "prepare_data/syn/insert.sql").read_text())]
+        source_dir = (HERE / "prepare_data" / args.data).resolve()
+        for filename in ("setup.sql", "insert.sql"):
+            if not (source_dir / filename).is_file():
+                parser.error(f"Missing data file: {source_dir / filename}")
+        setup = (f"SET VARIABLE benchmark_rows = {args.rows};\n"
+                 f"SET VARIABLE amount_updates = {args.changes};\n")
+        setup += (source_dir / "setup.sql").read_text()
+        changes = (source_dir / "insert.sql").read_text()
 
-    setup += "\n" + (workload_dir / "setup.sql").read_text()
+    if not args.tpcdi or tpcdi_amount_updates:
+        batches = [
+            (f"update{batch}" if tpcdi_amount_updates else
+             "synthetic" if args.batches == 1 else f"batch{batch}",
+             f"SET VARIABLE benchmark_batch = {batch};\n" + changes)
+            for batch in range(1, args.batches + 1)
+        ]
+
+    setup += (f"\nSET VARIABLE frame_preceding = {args.preceding};\n"
+              + (workload_dir / "setup.sql").read_text())
 
     print(subprocess.check_output([cli, "-version"], text=True).strip())
 
     if args.tpcdi:
         print(f"TPC-DI CashTransaction (SF{sf}): {data_dir}")
-        print("Batch1 initializes the MV; Batch2 and Batch3 are applied in sequence.")
+        if tpcdi_amount_updates:
+            print(f"Batch1 initializes the MV; {args.batches} artificial amount-update batch(es), "
+                  f"{args.changes} rows each. Batch2/3 are not used; --rows is ignored.")
+        else:
+            print("Batch1 initializes the MV; Batch2 and Batch3 are applied in sequence.")
 
     title = {"window": "Running-window MV",
              "aggregate": "Grouped SUM MV (GROUP BY id, account)"}.get(
@@ -116,11 +158,11 @@ def run_workload(cli, setup, batches, methods, workload_dir, repeats, tpcdi, tit
                 if repeat:
                     samples[batch, method.stem].append(refresh)
                 label = "warmup" if repeat == 0 else f"run {repeat}"
-                batch_label = f"{batch} " if tpcdi else ""
+                batch_label = f"{batch} " if tpcdi or len(batches) > 1 else ""
                 print(f"{label:7s} {batch_label}{method.stem:12s} refresh={refresh:.3f} ms  PASS", flush=True)
 
     print("\nMedian maintenance time:")
-    headers = ["Method"] + [f"{batch} (ms)" if tpcdi else "Refresh (ms)"
+    headers = ["Method"] + [f"{batch} (ms)" if tpcdi or len(batches) > 1 else "Refresh (ms)"
                             for batch, _ in batches]
     rows = [[method.stem] + [f"{statistics.median(samples[batch, method.stem]):.3f}"
                             for batch, _ in batches] for method in methods]

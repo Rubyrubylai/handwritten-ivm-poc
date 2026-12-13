@@ -1,5 +1,12 @@
 # Handwritten IVM PoC
 
+## IVM flow
+
+```
+setup data -> setup MV -> snapshot -> insert data -> delta -> maintenance -> verify -> drop snapshot
+```
+
+## Need to consider
 Window function can have different combination:
 - based on start and end point:
   1. fixed start and fixed end: 

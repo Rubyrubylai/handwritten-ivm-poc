@@ -9,7 +9,7 @@ WITH incoming AS (
     GROUP BY account -- only new added
 ), prior AS (
     SELECT m.account, MAX(m.id) AS last_id,
-           MAX_BY(m.running_count, m.id) AS prior_count -- count at the largest id
+           MAX_BY(m.window_count, m.id) AS prior_count -- count at the largest id
     FROM mv m JOIN incoming i USING (account)
     GROUP BY m.account
 )
@@ -30,7 +30,7 @@ SELECT id, account, amount,
        COUNT(amount) OVER (
            PARTITION BY account ORDER BY id
            ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW
-       ) AS running_count
+       ) AS window_count
 FROM sales
 WHERE account IN (SELECT account FROM rebuild_accounts);
 
@@ -40,7 +40,7 @@ SELECT d.id, d.account, d.amount,
        s.prior_count + COUNT(d.amount) OVER (
            PARTITION BY d.account ORDER BY d.id
            ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW
-       ) AS running_count
+       ) AS window_count
 FROM signed_delta d JOIN append_seeds s USING (account)
 WHERE d.w > 0;
 

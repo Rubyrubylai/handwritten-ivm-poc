@@ -1,6 +1,16 @@
 -- precompute cumulative deltas so each MV row can look up its adjustment
 BEGIN TRANSACTION;
 
+-- NULL handling: partitions with a NULL amount (before or after the delta) are recomputed.
+-- Without NULL, every window_sum is non-null, so the incremental part can treat it as a number.
+CREATE TEMP TABLE null_accounts AS
+SELECT account FROM mv
+WHERE amount IS NULL AND account IN (SELECT account FROM signed_delta)
+UNION
+SELECT account FROM signed_delta WHERE amount IS NULL;
+
+DELETE FROM signed_delta WHERE account IN (SELECT account FROM null_accounts);
+
 CREATE TEMP TABLE changed_ids AS SELECT DISTINCT id FROM signed_delta;
 -- group signed deltas by partition key (account) and ordering key (id)
 CREATE TEMP TABLE delta_amounts AS
@@ -41,9 +51,21 @@ UPDATE mv SET window_sum = mv.window_sum + a.adjustment
 FROM adjustments a WHERE mv.id = a.id;
 INSERT INTO mv SELECT * FROM new_rows;
 
+-- recompute partitions with a NULL amount
+DELETE FROM mv WHERE account IN (SELECT account FROM null_accounts);
+INSERT INTO mv
+SELECT id, account, amount,
+       SUM(amount) OVER (
+           PARTITION BY account ORDER BY id
+           ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW
+       ) AS window_sum
+FROM sales
+WHERE account IN (SELECT account FROM null_accounts);
+
 DROP TABLE adjustments;
 DROP TABLE new_rows;
 DROP TABLE delta_amounts;
 DROP TABLE changed_ids;
+DROP TABLE null_accounts;
 DROP TABLE signed_delta;
 COMMIT;

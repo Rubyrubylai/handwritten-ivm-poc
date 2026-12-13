@@ -13,7 +13,7 @@ WITH incoming AS (
     FROM mv m JOIN incoming i USING (account)
     GROUP BY m.account
 )
-SELECT i.account, COALESCE(p.prior_total, 0) AS prior_total
+SELECT i.account, p.prior_total -- NULL: no row before, or only NULL amounts
 FROM incoming i LEFT JOIN prior p USING (account)
 WHERE p.last_id IS NULL OR i.first_id > p.last_id; -- because it is ORDER BY id
 
@@ -36,13 +36,20 @@ WHERE account IN (SELECT account FROM rebuild_accounts);
 
 -- do append
 INSERT INTO mv
-SELECT d.id, d.account, d.amount,
-       s.prior_total + SUM(d.amount) OVER (
-           PARTITION BY d.account ORDER BY d.id
-           ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW
-       ) AS window_sum
-FROM signed_delta d JOIN append_seeds s USING (account)
-WHERE d.w > 0;
+SELECT x.id, x.account, x.amount,
+       -- NULL handling: SUM is NULL only when every amount so far is NULL
+       CASE WHEN s.prior_total IS NULL THEN x.local_sum
+            WHEN x.local_sum IS NULL THEN s.prior_total
+            ELSE s.prior_total + x.local_sum END AS window_sum
+FROM (
+    SELECT d.id, d.account, d.amount,
+           SUM(d.amount) OVER (
+               PARTITION BY d.account ORDER BY d.id
+               ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW
+           ) AS local_sum
+    FROM signed_delta d
+    WHERE d.w > 0 AND d.account IN (SELECT account FROM append_seeds)
+) x JOIN append_seeds s USING (account);
 
 DROP TABLE append_seeds;
 DROP TABLE rebuild_accounts;

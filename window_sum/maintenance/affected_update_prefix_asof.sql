@@ -30,14 +30,14 @@ WITH added AS (
     SELECT * FROM sales WHERE id IN (SELECT id FROM changed_ids)
 )
 SELECT s.id, s.account, s.amount,
-       COALESCE(o.running_total, 0) + COALESCE(d.adjustment, 0) AS running_total
+       COALESCE(o.window_sum, 0) + COALESCE(d.adjustment, 0) AS window_sum
 FROM added s
 ASOF LEFT JOIN mv o ON s.account = o.account AND o.id <= s.id -- old accumulated data
 ASOF LEFT JOIN delta_prefix d ON s.account = d.account AND d.id <= s.id; -- accumulated delta
 DROP TABLE delta_prefix;
 
 DELETE FROM mv WHERE id IN (SELECT id FROM changed_ids);
-UPDATE mv SET running_total = mv.running_total + a.adjustment
+UPDATE mv SET window_sum = mv.window_sum + a.adjustment
 FROM adjustments a WHERE mv.id = a.id;
 INSERT INTO mv SELECT * FROM new_rows;
 

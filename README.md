@@ -1,5 +1,36 @@
 # Handwritten IVM PoC
 
+Window function can have different combination:
+- based on start and end point:
+  1. fixed start and fixed end: 
+      - unbounded preceding - unbounded following
+  2. fixed start and sliding end: 
+      - unbounded preceding - preceding 
+      - unbounded preceding - current
+      - unbounded preceding - following 
+  3. sliding start and fixed end:
+      - preceding - unbounded following
+      - current - unbounded following 
+      - following - unbounded following
+  2. sliding start and sliding end: 
+      - preceding - preceding
+      - preceding - current 
+      - preceding - following
+      - current - current
+      - current - following
+      - following - following 
+- mode:
+  1. ROWS
+  2. RANGE
+  3. GROUPS
+  4. EXCLUDE
+- order:
+  1. with order
+  2. w/o order: every value in the same partition is the same
+- partition:
+  1. with partition
+  2. w/o partition: can be treated as a single partition
+
 ## Run the benchmark
 
 This benchmark compares the time taken by handwritten incremental maintenance

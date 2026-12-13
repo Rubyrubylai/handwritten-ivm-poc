@@ -1,6 +1,5 @@
 BEGIN TRANSACTION;
 
--- Recompute only the accounts (partitions) touched by the delta.
 CREATE TEMP TABLE rebuild_accounts AS
 SELECT DISTINCT account FROM signed_delta;
 

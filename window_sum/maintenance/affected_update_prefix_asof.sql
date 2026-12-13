@@ -37,7 +37,9 @@ WHERE m.id NOT IN (SELECT id FROM changed_ids) AND d.adjustment <> 0;
 -- all previous rows in the same account need to be accumulated
 CREATE TEMP TABLE new_rows AS
 WITH added AS (
-    SELECT * FROM sales WHERE id IN (SELECT id FROM changed_ids)
+    -- inserted or updated rows (deleted ids have no w > 0 row)
+    SELECT id, account, amount FROM signed_delta
+    WHERE w > 0 AND account NOT IN (SELECT account FROM null_accounts)
 )
 SELECT s.id, s.account, s.amount,
        COALESCE(o.window_sum, 0) + COALESCE(d.adjustment, 0) AS window_sum

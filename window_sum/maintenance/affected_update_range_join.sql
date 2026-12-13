@@ -12,13 +12,13 @@ SELECT account FROM signed_delta WHERE amount IS NULL;
 DELETE FROM signed_delta WHERE account IN (SELECT account FROM null_accounts);
 
 CREATE TEMP TABLE changed_ids AS SELECT DISTINCT id FROM signed_delta;
--- group by partition key (account) and order key (id)
+-- calculate each row's total change
 CREATE TEMP TABLE delta_amounts AS
 SELECT account, id, SUM(w * amount) AS change
 FROM signed_delta GROUP BY account, id
 HAVING SUM(w * amount) <> 0;
 
--- calculate affected row's adjustments
+-- calculate affected row's adjustments (where id > insert id)
 CREATE TEMP TABLE adjustments AS
 SELECT m.id, SUM(d.change) AS adjustment
 FROM mv m JOIN delta_amounts d ON m.account = d.account AND d.id <= m.id -- find affected row
@@ -28,9 +28,11 @@ GROUP BY m.id HAVING SUM(d.change) <> 0;
 -- calculate new row's value
 CREATE TEMP TABLE new_rows AS
 WITH added AS (
-    SELECT * FROM sales WHERE id IN (SELECT id FROM changed_ids)
+    -- inserted or updated rows
+    SELECT id, account, amount FROM signed_delta
+    WHERE w > 0 AND account NOT IN (SELECT account FROM null_accounts)
 ), seeded AS (
-    -- find previous (faster than asof)
+    -- find previous window_sum (faster than asof)
     SELECT a.*, COALESCE(o.window_sum, 0) AS old_prefix
     FROM added a LEFT JOIN LATERAL (
         SELECT m.window_sum FROM mv m

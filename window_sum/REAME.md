@@ -1,6 +1,14 @@
 # Sum
 only consider ORDER BY id and fixed start point now (ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW)
 
+## Thoughts
+- condition1: insert into arbitrary postition (delta +1)
+  - all rows after the inserted row need to be updated (where id > insert id)
+  - inserted rows: previous row's window_sum + new row's value
+
+- condition2: delete from arbitrary position (delta -1)
+  - all rows after the deleted row need to be updated (where id > delete id)
+
 ## Notes
 find previous row: lateral join is fater than asof
 ```

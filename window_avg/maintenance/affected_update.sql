@@ -1,44 +1,91 @@
 BEGIN TRANSACTION;
 
+-- AVG = SUM / COUNT, running sum and count kept in openivm_mv
+-- a delta row changes the running sum and count of itself and every row after it
+
 CREATE TEMP TABLE changed_ids AS SELECT DISTINCT id FROM signed_delta;
 
--- calculate affected row's adjustments (where id > insert id)
-CREATE TEMP TABLE adjustments AS
-SELECT m.id, SUM(d.amount) AS adjusted_sum, COUNT(d.amount) as adjusted_count
-FROM mv m 
-JOIN signed_delta d ON m.account = d.account AND d.id <= m.id -- find affected row
-WHERE m.id NOT IN (SELECT id FROM changed_ids)
-GROUP BY m.id 
-HAVING SUM(d.w * d.amount) <> 0;
+-- change of sum and count per (account, id); NULL amounts change nothing
+CREATE TEMP TABLE delta_changes AS
+SELECT account, id,
+       COALESCE(SUM(w * amount), 0) AS sum_change,
+       SUM(w * (amount IS NOT NULL)::INT) AS count_change
+FROM signed_delta
+GROUP BY account, id
+HAVING COALESCE(SUM(w * amount), 0) <> 0 OR SUM(w * (amount IS NOT NULL)::INT) <> 0;
 
--- calculate new row's value
+-- calculate total delta changes
+CREATE TEMP TABLE delta_prefix AS
+SELECT account, id,
+       SUM(sum_change) OVER w AS sum_adjustment,
+       SUM(count_change) OVER w AS count_adjustment
+FROM delta_changes
+WINDOW w AS (
+    PARTITION BY account ORDER BY id
+    ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW
+);
+
+-- affected rows (not changed themselves): add the changes before it
+CREATE TEMP TABLE adjustments AS
+SELECT o.id,
+       o.run_sum + d.sum_adjustment AS run_sum,
+       o.run_count + d.count_adjustment AS run_count
+FROM (SELECT * FROM openivm_mv WHERE account IN (SELECT account FROM delta_prefix)) o
+ASOF JOIN delta_prefix d ON o.account = d.account AND d.id <= o.id
+WHERE o.id NOT IN (SELECT id FROM changed_ids)
+  AND (d.sum_adjustment <> 0 OR d.count_adjustment <> 0);
+
+-- inserted or updated rows: old running state at this position + changes up to it
 CREATE TEMP TABLE new_rows AS
 WITH added AS (
     -- inserted or updated rows
     SELECT id, account, amount FROM signed_delta
     WHERE w > 0
 ), seeded AS (
-    -- find previous SUM and COUNT
-    SELECT a.*, SUM(o.amount) AS old_sum, COUNT(o.amount) AS old_count
+    -- old running state at this position (own old version included; faster than asof)
+    SELECT a.*,
+           COALESCE(o.run_sum, 0) AS old_sum,
+           COALESCE(o.run_count, 0) AS old_count
     FROM added a LEFT JOIN LATERAL (
-        SELECT m.amount FROM mv m
+        SELECT m.run_sum, m.run_count FROM openivm_mv m
         WHERE m.account = a.account AND m.id <= a.id
         ORDER BY m.id DESC LIMIT 1
     ) o ON true
 )
+-- add all changes up to this id
 SELECT s.id, s.account, s.amount,
-       s.old_sum + SUM(d.amount) AS new_sum,
-       s.old_count + COUNT(d.amount) AS new_count
-FROM seeded s LEFT JOIN signed_delta d ON s.account = d.account AND d.id <= s.id
+       s.old_sum + COALESCE(SUM(d.sum_change), 0) AS run_sum,
+       s.old_count + COALESCE(SUM(d.count_change), 0) AS run_count
+FROM seeded s LEFT JOIN delta_changes d ON s.account = d.account AND d.id <= s.id
 GROUP BY s.id, s.account, s.amount, s.old_sum, s.old_count;
 
+-- TODO: asof is slower, need to check
+-- CREATE TEMP TABLE new_rows AS
+-- SELECT i.id, i.account, i.amount,
+--        COALESCE(o.run_sum, 0) + COALESCE(d.sum_adjustment, 0) AS run_sum,
+--        COALESCE(o.run_count, 0) + COALESCE(d.count_adjustment, 0) AS run_count
+-- FROM (SELECT id, account, amount FROM signed_delta WHERE w > 0) i
+-- ASOF LEFT JOIN openivm_mv o ON i.account = o.account AND o.id <= i.id -- old state (own old version included)
+-- ASOF LEFT JOIN delta_prefix d ON i.account = d.account AND d.id <= i.id; -- changes up to it
+
+-- write back to mv and openivm_mv
 DELETE FROM mv WHERE id IN (SELECT id FROM changed_ids);
-UPDATE mv SET window_avg = mv.amount + a.adjusted_sum / COUNT(mv.amount) + adjusted_count
+DELETE FROM openivm_mv WHERE id IN (SELECT id FROM changed_ids);
+
+UPDATE mv SET window_avg = a.run_sum / NULLIF(a.run_count, 0) -- 0 / NULL = NULL
 FROM adjustments a WHERE mv.id = a.id;
-INSERT INTO mv SELECT id, account, amount, new_sum / new_count as window_avg FROM new_rows;
+UPDATE openivm_mv SET run_sum = a.run_sum, run_count = a.run_count
+FROM adjustments a WHERE openivm_mv.id = a.id;
+
+INSERT INTO mv
+SELECT id, account, amount, run_sum / NULLIF(run_count, 0) FROM new_rows;
+INSERT INTO openivm_mv
+SELECT id, account, run_sum, run_count FROM new_rows;
 
 DROP TABLE adjustments;
 DROP TABLE new_rows;
+DROP TABLE delta_prefix;
+DROP TABLE delta_changes;
 DROP TABLE changed_ids;
 DROP TABLE signed_delta;
 COMMIT;

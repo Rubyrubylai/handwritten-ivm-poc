@@ -13,3 +13,13 @@ only consider ORDER BY id and fixed start point now (ROWS BETWEEN UNBOUNDED PREC
 
 - condition2: delete from arbitrary position (delta -1)
   - if the deleted amount is not NULL: rows after it (id > delete id) need to be updated
+
+## Result
+
+| Method                    | Batch2 (ms) | Batch3 (ms) |
+|---------------------------|------------:|------------:|
+| affected_update           |      28.124 |      34.735 |
+| full_recompute            |     438.813 |     446.465 |
+| openivm_append            |      17.782 |      14.322 |
+| openivm_append_with_state |      17.181 |      37.117 |
+| openivm_recompute         |      41.732 |      44.846 |

@@ -9,7 +9,7 @@ WITH incoming AS (
     GROUP BY account -- only new added
 ), prior AS (
     SELECT m.account, MAX(m.id) AS last_id,
-           MAX_BY(m.window_count, m.id) AS prior_count -- count at the largest id
+           MAX(m.window_count) AS prior_count -- count at the last row
     FROM mv m JOIN incoming i USING (account)
     GROUP BY m.account
 )

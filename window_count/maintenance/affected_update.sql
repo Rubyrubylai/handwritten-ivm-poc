@@ -1,41 +1,45 @@
 BEGIN TRANSACTION;
 
-CREATE TEMP TABLE changed_ids AS SELECT DISTINCT id FROM signed_delta;
+CREATE TEMP TABLE changed_groups AS SELECT DISTINCT account, id FROM signed_delta;
 
--- calculate affected row's adjustments (where id > insert id)
+-- find the affected row in the same account
 CREATE TEMP TABLE adjustments AS
-SELECT m.id, SUM(d.w * (d.amount IS NOT NULL)::INT) AS adjustment
-FROM mv m JOIN signed_delta d ON m.account = d.account AND d.id <= m.id -- find affected row
-WHERE m.id NOT IN (SELECT id FROM changed_ids)
-GROUP BY m.id HAVING SUM(d.w * (d.amount IS NOT NULL)::INT) <> 0;
+SELECT g.account, g.id, SUM(d.w * (d.amount IS NOT NULL)::INT) AS adjustment
+FROM (SELECT DISTINCT account, id FROM mv) g
+JOIN signed_delta d ON g.account = d.account AND d.id < g.id -- find affected groups
+WHERE (g.account, g.id) NOT IN (SELECT account, id FROM changed_groups)
+GROUP BY g.account, g.id HAVING SUM(d.w * (d.amount IS NOT NULL)::INT) <> 0;
 
--- calculate new row's value
+-- new rows = old rows of the group + inserted - deleted
 CREATE TEMP TABLE new_rows AS
-WITH added AS (
-    -- inserted or updated rows
-    SELECT id, account, amount FROM signed_delta
-    WHERE w > 0
-), seeded AS (
-    -- find previous window_count (faster than asof)
-    SELECT a.*, COALESCE(o.window_count, 0) AS old_prefix
-    FROM added a LEFT JOIN LATERAL (
-        SELECT m.window_count FROM mv m
-        WHERE m.account = a.account AND m.id <= a.id
-        ORDER BY m.id DESC LIMIT 1
-    ) o ON true
+WITH group_rows AS (
+    (SELECT m.id, m.account, m.amount FROM mv m SEMI JOIN changed_groups c USING (account, id) -- old rows of the group
+     UNION ALL
+     SELECT id, account, amount FROM signed_delta WHERE w > 0) -- inserted
+    EXCEPT ALL
+    SELECT id, account, amount FROM signed_delta WHERE w < 0 -- deleted
+), seeded AS ( -- starting point
+    SELECT c.account, c.id,
+           COALESCE((SELECT MAX(m.window_count) FROM mv m -- old count before it
+                     WHERE m.account = c.account AND m.id < c.id), 0) 
+         + COALESCE((SELECT SUM(d.w * (d.amount IS NOT NULL)::INT) FROM signed_delta d -- net changes before it
+                     WHERE d.account = c.account AND d.id < c.id), 0) AS seed
+    FROM changed_groups c
 )
-SELECT s.id, s.account, s.amount,
-       s.old_prefix + COALESCE(SUM(d.w * (d.amount IS NOT NULL)::INT), 0) AS window_count
-FROM seeded s LEFT JOIN signed_delta d ON s.account = d.account AND d.id <= s.id
-GROUP BY s.id, s.account, s.amount, s.old_prefix;
+SELECT r.id, r.account, r.amount,
+       s.seed + COUNT(r.amount) OVER (
+           PARTITION BY r.account, r.id ORDER BY r.amount
+           ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW
+       ) AS window_count -- calculate row's count within the group
+FROM group_rows r JOIN seeded s USING (account, id);
 
-DELETE FROM mv WHERE id IN (SELECT id FROM changed_ids);
+DELETE FROM mv WHERE (account, id) IN (SELECT account, id FROM changed_groups);
 UPDATE mv SET window_count = mv.window_count + a.adjustment
-FROM adjustments a WHERE mv.id = a.id;
+FROM adjustments a WHERE mv.account = a.account AND mv.id = a.id;
 INSERT INTO mv SELECT * FROM new_rows;
 
 DROP TABLE adjustments;
 DROP TABLE new_rows;
-DROP TABLE changed_ids;
+DROP TABLE changed_groups;
 DROP TABLE signed_delta;
 COMMIT;

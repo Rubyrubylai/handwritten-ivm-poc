@@ -1,4 +1,4 @@
 CREATE TEMP TABLE signed_delta AS
-SELECT *, 1 AS w FROM (SELECT * FROM sales EXCEPT ALL SELECT * FROM sales_before)
+SELECT *, 1 AS w FROM (SELECT * FROM transactions EXCEPT ALL SELECT * FROM transactions_before)
 UNION ALL
-SELECT *, -1 AS w FROM (SELECT * FROM sales_before EXCEPT ALL SELECT * FROM sales);
+SELECT *, -1 AS w FROM (SELECT * FROM transactions_before EXCEPT ALL SELECT * FROM transactions);

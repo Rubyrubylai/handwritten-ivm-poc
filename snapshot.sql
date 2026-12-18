@@ -1,1 +1,1 @@
-CREATE TEMP TABLE sales_before AS SELECT * FROM sales;
+CREATE TEMP TABLE transactions_before AS SELECT * FROM transactions;

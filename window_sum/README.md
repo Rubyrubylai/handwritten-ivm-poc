@@ -11,18 +11,20 @@ only consider ORDER BY id and fixed start point now (ROWS BETWEEN UNBOUNDED PREC
 
 ## Notes
 find previous row: lateral join is fater than asof
+
+
 ```
 SELECT a.*, COALESCE(o.window_sum, 0) AS old_prefix
-FROM added a 
+FROM added a
 LEFT JOIN LATERAL (
     SELECT m.window_sum FROM mv m
-    WHERE m.account = a.account AND a.id >= m.id
-    ORDER BY m.id DESC LIMIT 1
+    WHERE m.account_id = a.account_id AND a.ts >= m.ts
+    ORDER BY m.ts DESC LIMIT 1
 ) o ON true
 ```
 
 ```
 SELECT a.*, COALESCE(o.window_sum, 0) AS old_prefix
 FROM added a
-ASOF LEFT JOIN mv o ON a.account = o.account AND a.id >= o.id
+ASOF LEFT JOIN mv o ON a.account_id = o.account_id AND a.ts >= o.ts
 ```

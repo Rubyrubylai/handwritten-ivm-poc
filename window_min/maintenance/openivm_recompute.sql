@@ -1,18 +1,18 @@
 BEGIN TRANSACTION;
 
 CREATE TEMP TABLE rebuild_accounts AS
-SELECT DISTINCT account FROM signed_delta;
+SELECT DISTINCT account_id FROM signed_delta;
 
-DELETE FROM mv WHERE account IN (SELECT account FROM rebuild_accounts);
+DELETE FROM mv WHERE account_id IN (SELECT account_id FROM rebuild_accounts);
 
 INSERT INTO mv
-SELECT id, account, amount,
+SELECT id, account_id, ts, amount,
        MIN(amount) OVER (
-           PARTITION BY account ORDER BY id
+           PARTITION BY account_id ORDER BY ts, id
            ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW
        ) AS window_min
-FROM sales
-WHERE account IN (SELECT account FROM rebuild_accounts);
+FROM transactions
+WHERE account_id IN (SELECT account_id FROM rebuild_accounts);
 
 DROP TABLE rebuild_accounts;
 DROP TABLE signed_delta;

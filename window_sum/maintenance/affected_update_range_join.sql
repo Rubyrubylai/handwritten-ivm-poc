@@ -1,27 +1,22 @@
 -- for rows whose values have not changed directly
 BEGIN TRANSACTION;
 
--- NULL handling: partitions with a NULL amount (before or after the delta) are recomputed.
--- Without NULL, every window_sum is non-null, so the incremental part can treat it as a number.
-CREATE TEMP TABLE null_accounts AS
-SELECT account FROM mv
-WHERE amount IS NULL AND account IN (SELECT account FROM signed_delta)
-UNION
-SELECT account FROM signed_delta WHERE amount IS NULL;
+-- Rebuild touched accounts with tied timestamps or NULL amounts.
+CREATE TEMP TABLE rebuild_accounts AS SELECT * FROM sum_rebuild_accounts;
 
-DELETE FROM signed_delta WHERE account IN (SELECT account FROM null_accounts);
+DELETE FROM signed_delta WHERE account_id IN (SELECT account_id FROM rebuild_accounts);
 
 CREATE TEMP TABLE changed_ids AS SELECT DISTINCT id FROM signed_delta;
 -- calculate each row's total change
 CREATE TEMP TABLE delta_amounts AS
-SELECT account, id, SUM(w * amount) AS change
-FROM signed_delta GROUP BY account, id
+SELECT account_id, ts, SUM(w * amount) AS change
+FROM signed_delta GROUP BY account_id, ts
 HAVING SUM(w * amount) <> 0;
 
--- calculate affected row's adjustments (where id > insert id)
+-- calculate affected row's adjustments (where ts >= changed ts)
 CREATE TEMP TABLE adjustments AS
 SELECT m.id, SUM(d.change) AS adjustment
-FROM mv m JOIN delta_amounts d ON m.account = d.account AND d.id <= m.id -- find affected row
+FROM mv m JOIN delta_amounts d ON m.account_id = d.account_id AND d.ts <= m.ts -- find affected row
 WHERE m.id NOT IN (SELECT id FROM changed_ids)
 GROUP BY m.id HAVING SUM(d.change) <> 0;
 
@@ -29,42 +24,42 @@ GROUP BY m.id HAVING SUM(d.change) <> 0;
 CREATE TEMP TABLE new_rows AS
 WITH added AS (
     -- inserted or updated rows
-    SELECT id, account, amount FROM signed_delta
-    WHERE w > 0 AND account NOT IN (SELECT account FROM null_accounts)
+    SELECT id, account_id, ts, amount FROM signed_delta
+    WHERE w > 0 AND account_id NOT IN (SELECT account_id FROM rebuild_accounts)
 ), seeded AS (
     -- find previous window_sum (faster than asof)
     SELECT a.*, COALESCE(o.window_sum, 0) AS old_prefix
     FROM added a LEFT JOIN LATERAL (
         SELECT m.window_sum FROM mv m
-        WHERE m.account = a.account AND m.id <= a.id
-        ORDER BY m.id DESC LIMIT 1
+        WHERE m.account_id = a.account_id AND m.ts <= a.ts
+        ORDER BY m.ts DESC LIMIT 1
     ) o ON true
 )
-SELECT s.id, s.account, s.amount,
+SELECT s.id, s.account_id, s.ts, s.amount,
        s.old_prefix + COALESCE(SUM(d.change), 0) AS window_sum
-FROM seeded s LEFT JOIN delta_amounts d ON s.account = d.account AND d.id <= s.id
-GROUP BY s.id, s.account, s.amount, s.old_prefix;
+FROM seeded s LEFT JOIN delta_amounts d ON s.account_id = d.account_id AND d.ts <= s.ts
+GROUP BY s.id, s.account_id, s.ts, s.amount, s.old_prefix;
 
 DELETE FROM mv WHERE id IN (SELECT id FROM changed_ids);
 UPDATE mv SET window_sum = mv.window_sum + a.adjustment
 FROM adjustments a WHERE mv.id = a.id;
 INSERT INTO mv SELECT * FROM new_rows;
 
--- recompute partitions with a NULL amount
-DELETE FROM mv WHERE account IN (SELECT account FROM null_accounts);
+-- Recompute the fallback partitions.
+DELETE FROM mv WHERE account_id IN (SELECT account_id FROM rebuild_accounts);
 INSERT INTO mv
-SELECT id, account, amount,
+SELECT id, account_id, ts, amount,
        SUM(amount) OVER (
-           PARTITION BY account ORDER BY id
+           PARTITION BY account_id ORDER BY ts
            ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW
        ) AS window_sum
-FROM sales
-WHERE account IN (SELECT account FROM null_accounts);
+FROM transactions
+WHERE account_id IN (SELECT account_id FROM rebuild_accounts);
 
 DROP TABLE adjustments;
 DROP TABLE new_rows;
 DROP TABLE delta_amounts;
 DROP TABLE changed_ids;
-DROP TABLE null_accounts;
+DROP TABLE rebuild_accounts;
 DROP TABLE signed_delta;
 COMMIT;

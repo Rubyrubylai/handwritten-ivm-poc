@@ -62,7 +62,7 @@ GROUP BY f.pos;
 UPDATE mv AS m SET amount = s.amount, window_total = n.window_total
 FROM new_totals n
 JOIN tree_relation r ON r.pos = n.pos
-JOIN sales s ON s.id = r.id
+JOIN transactions s ON s.id = r.id
 WHERE m.id = r.id;
 
 DROP TABLE new_totals;

@@ -1,31 +1,31 @@
 .mode box
 
-.print '== 1. Setup data: sales'
-.read prepare_data/syn/setup.sql
-SELECT * FROM sales ORDER BY account, id;
+.print '== 1. Setup data: transactions'
+.read prepare_data/syn/no_pk/setup.sql
+SELECT * FROM transactions ORDER BY account_id, ts;
 
 .print '== 2. Setup MV: mv'
-.read window_max/setup.sql
-SELECT * FROM mv ORDER BY account, id;
+.read window_sum/no_pk/setup.sql
+SELECT * FROM mv ORDER BY account_id, ts;
 
-.print '== 3. Snapshot: sales_before'
+.print '== 3. Snapshot: transactions_before'
 .read snapshot.sql
-SELECT COUNT(*) AS snapshot_rows FROM sales_before;
+SELECT COUNT(*) AS snapshot_rows FROM transactions_before;
 
-.print '== 4. Insert data: sales after changes'
-.read prepare_data/syn/insert.sql
-SELECT * FROM sales ORDER BY account, id;
+.print '== 4. Insert data: transactions after changes'
+.read prepare_data/syn/no_pk/insert.sql
+SELECT * FROM transactions ORDER BY account_id, ts;
 
 .print '== 5. Delta: signed_delta'
-.read window_max/delta.sql
-SELECT * FROM signed_delta ORDER BY account, id, w;
+.read window_sum/delta.sql
+SELECT * FROM signed_delta ORDER BY account_id, ts, w;
 
 -- .print '== 6. Maintenance: mv after refresh'
--- .read window_max/maintenance/openivm_recompute.sql
--- SELECT * FROM mv ORDER BY account, id;
+-- .read window_sum/no_pk/openivm_recompute.sql
+-- SELECT * FROM mv ORDER BY account_id, ts;
 
 -- .print '== 7. Verify'
--- .read window_max/verify.sql
+-- .read window_sum/verify.sql
 
 -- 8. Drop the snapshot, ready for the next batch
--- DROP TABLE sales_before;
+-- DROP TABLE transactions_before;

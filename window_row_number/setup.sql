@@ -1,10 +1,10 @@
 CREATE VIEW mv_query AS
-SELECT id, account, amount,
-       ROW_NUMBER(ORDER BY amount) OVER (
-           PARTITION BY account 
-           ORDER BY id
+SELECT id, account_id, ts, amount,
+       ROW_NUMBER(ORDER BY amount, ts, id) OVER (
+           PARTITION BY account_id
+           ORDER BY ts, id
            ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW
        ) AS window_row_number
-FROM sales;
+FROM transactions;
 
 CREATE TABLE mv AS SELECT * FROM mv_query;

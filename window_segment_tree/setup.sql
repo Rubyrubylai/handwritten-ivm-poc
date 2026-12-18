@@ -1,8 +1,8 @@
 SET VARIABLE frame_preceding = COALESCE(getvariable('frame_preceding'), 2);
 
 CREATE TABLE tree_relation AS
-SELECT id, ts, ROW_NUMBER() OVER (ORDER BY ts) AS pos -- pos is for knowing the frame
-FROM sales;
+SELECT id, ts, ROW_NUMBER() OVER (ORDER BY ts, id) AS pos -- pos is for knowing the frame
+FROM transactions;
 
 -- create treeId on tree_relation
 CREATE TABLE tree_meta AS
@@ -22,7 +22,7 @@ WITH contributions AS (
            COALESCE(SUM(s.amount), 0) AS sum_value,
            COUNT(s.amount) AS non_null_count
     FROM tree_relation r
-    JOIN sales s ON s.id = r.id
+    JOIN transactions s ON s.id = r.id
     CROSS JOIN tree_meta m
     CROSS JOIN LATERAL range(CAST(LOG2(m.leaf_base) AS BIGINT) + 1) levels(level)
     GROUP BY node_id
@@ -36,9 +36,9 @@ CREATE UNIQUE INDEX tree_node_id ON tree(node_id);
 
 -- MV and tree share the saved order, rather than independently choosing ties.
 CREATE TABLE mv AS
-SELECT s.id, s.ts, s.amount,
+SELECT s.id, s.account_id, s.ts, s.amount,
        SUM(s.amount) OVER (
            ORDER BY r.pos
            ROWS BETWEEN (getvariable('frame_preceding')) PRECEDING AND CURRENT ROW
        ) AS window_total
-FROM sales s JOIN tree_relation r ON s.id = r.id;
+FROM transactions s JOIN tree_relation r ON s.id = r.id;

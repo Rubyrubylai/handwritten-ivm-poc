@@ -1,5 +1,5 @@
-# Count
-only consider ORDER BY id and fixed start point now (ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW)
+# Average
+only consider ORDER BY ts, id and fixed start point now (ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW)
 
 - AVG = SUM / COUNT
 - all values in the frame are NULL 
@@ -8,13 +8,15 @@ only consider ORDER BY id and fixed start point now (ROWS BETWEEN UNBOUNDED PREC
 
 ## Thoughts
 - condition1: insert into arbitrary postition (delta +1)
-  - if the inserted amount is not NULL, rows after it (id > insert id) need to be updated
+  - if the inserted amount is not NULL, rows after it ((ts, id) follows the inserted row) need to be updated
   - inserted row: previous row's sum + the inserted amount, count + 1
 
 - condition2: delete from arbitrary position (delta -1)
-  - if the deleted amount is not NULL: rows after it (id > delete id) need to be updated
+  - if the deleted amount is not NULL: rows after it ((ts, id) follows the deleted row) need to be updated
 
 ## Result
+
+Historical timings with the previous schema.
 
 | Method                    | Batch2 (ms) | Batch3 (ms) |
 |---------------------------|------------:|------------:|

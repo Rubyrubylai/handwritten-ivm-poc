@@ -3,10 +3,10 @@
 - ROW_NUMBER()
   - equivalent to COUNT(*) OVER (... ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW)
 
-- ROW_NUMBER(ORDER BY amount) OVER (PARTITION BY account  ORDER BY id ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW)
-  -> count the number of rows with amount <= current row's amount, ordered by id.
+- ROW_NUMBER(ORDER BY amount, ts, id) OVER (PARTITION BY account_id ORDER BY ts, id ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW)
+  -> count the number of rows with amount <= current row's amount, ordered by (ts, id).
 
-| id | account | amount | window_row_number |
+| ts | account_id | amount | window_row_number |
 |---|---|---|---|
 | 1 | 1 | 10 | 1 |
 | 2 | 1 | 60 | 2 |
@@ -18,7 +18,7 @@
 
 -> insert (3,1,25)
 
-| id | account | amount | window_row_number |
+| ts | account_id | amount | window_row_number |
 |---|---|---|---|
 | 1 | 1 | 10 | 1 |
 | 2 | 1 | 60 | 2 |
@@ -33,7 +33,7 @@ I think there is no way to calculate it based on previous row.
 You need to know how many row's amount <= current row's amount.
 -> always recalcuate the row_number for the rows which are after the inserted rows
 
-| id | account | amount | window_row_number |
+| ts | account_id | amount | window_row_number |
 |---|---|---|---|
 | 1 | 1 | 10 | 1 | 
 | 2 | 1 | 60 | 2 |
@@ -47,6 +47,8 @@ You need to know how many row's amount <= current row's amount.
 -> we can calculate the total row count that is before it self
 
 ## Result
+
+Historical timings with the previous schema.
 
 | Method            | Batch2 (ms) | Batch3 (ms) |
 |-------------------|------------:|------------:|

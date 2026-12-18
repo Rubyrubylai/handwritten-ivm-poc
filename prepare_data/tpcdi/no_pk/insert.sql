@@ -1,5 +1,7 @@
-INSERT INTO sales
-SELECT CT_DTS, CT_CA_ID, CT_AMT * 100 AS BIGINT
+INSERT INTO transactions
+SELECT CT_CA_ID, CT_DTS,
+       CASE WHEN CDC_FLAG = 'I' THEN CAST(CT_AMT * 100 AS BIGINT)
+            ELSE error('CashTransaction CDC_FLAG must be I') END
 FROM read_csv(getvariable('tpcdi_dir') || '/Batch' || getvariable('tpcdi_batch') || '/CashTransaction.txt',
     delim = '|', header = false, auto_detect = false, parallel = false,
     columns = {'CDC_FLAG': 'VARCHAR', 'CDC_DSN': 'BIGINT',

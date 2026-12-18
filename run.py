@@ -100,18 +100,17 @@ def prepare_input(parser, args, key):
 
     if updates:
         update_dir = DATA / "amount_updates"
-        if key:
-            # Load only Batch1, without using future transactions to assign IDs.
-            initial = DATA / "tpcdi/no_pk/setup.sql" if args.tpcdi else update_dir / "partitioned_setup.sql"
-            setup += read_sql(parser, initial)
+        if args.tpcdi:
+            variant = "no_pk" if key == "no-pk" else "pk"
+            setup += read_sql(parser, DATA / "tpcdi" / variant / "setup.sql")
+        elif key:
+            setup += read_sql(parser, update_dir / "partitioned_setup.sql")
             if key == "pk":
                 setup += read_sql(parser, update_dir / "partitioned_pk.sql")
-            changes = read_sql(parser, update_dir / "partitioned_update.sql")
         else:
-            initial = DATA / "tpcdi/pk/setup_batch1.sql" if args.tpcdi else update_dir / "setup.sql"
-            setup += read_sql(parser, initial)
-            changes = read_sql(parser, update_dir / "insert.sql")
-        setup += "SELECT IF(count(*) >= getvariable('amount_updates'), true, error('--changes exceeds available rows')) FROM sales;\n"
+            setup += read_sql(parser, update_dir / "setup.sql")
+        changes = read_sql(parser, update_dir / ("partitioned_update.sql" if key else "insert.sql"))
+        setup += "SELECT IF(count(*) >= getvariable('amount_updates'), true, error('--changes exceeds available rows')) FROM transactions;\n"
     else:
         if args.workload == "duplicates":
             folder /= "duplicates"
@@ -186,12 +185,12 @@ def main():
     args = parser.parse_args()
     workload_dir = (HERE / Path(args.query).expanduser()).resolve()
     key = select_input(parser, args, workload_dir)
-    print(f"Data: {args.data} | key: {key or 'original'} | workload: {args.workload}")
+    print(f"Data: {args.data} | key: {key or 'pk'} | workload: {args.workload}")
     files, methods = query_files(parser, workload_dir, key)
-    if key:
-        print("Input:", "sales(id PRIMARY KEY, account, amount)" if key == "pk"
-              else "sales(ts, account, amount) without a primary key")
-        print("Selected methods:", ", ".join(m.stem for m in methods))
+    if args.data in ("syn", "tpcdi"):
+        identity = "" if key == "no-pk" else "id PRIMARY KEY, "
+        print(f"Input: transactions({identity}account_id, ts, amount)")
+    print("Selected methods:", ", ".join(m.stem for m in methods))
     cli = shutil.which("duckdb")
     if not cli:
         parser.error("DuckDB CLI not found; make sure duckdb is available in PATH")
@@ -238,7 +237,7 @@ def run_workload(cli, setup, batches, methods, files, repeats, tpcdi, query):
                     sql += delta + "\n"
                 sql += timed_sql(maintenance, marker=f"REFRESH_{batch}")
                 sql += verify + "\n"
-                sql += "DROP TABLE sales_before;\n"
+                sql += "DROP TABLE transactions_before;\n"
             result = subprocess.run(
                 [cli, "-no-init", "-bail", "-list", "-noheader", ":memory:"],
                 input=sql, text=True, capture_output=True, cwd=HERE,

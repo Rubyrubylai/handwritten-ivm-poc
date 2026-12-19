@@ -24,6 +24,8 @@ def elapsed_ms(output, marker="REFRESH"):
 
 
 DATA = HERE / "prepare_data"
+OPERATIONS = ("insert_arbitrary", "update", "remove_arbitrary", "remove_last")
+WORKLOADS = (*OPERATIONS, "mix")
 
 
 def select_input(parser, args, folder):
@@ -71,8 +73,47 @@ def read_sql(parser, path):
     return path.read_text() + "\n"
 
 
+def operation_counts(workload, changes, batch):
+    if workload != "mix":
+        return {workload: changes}
+    # Rotate the remainder across batches, including batches smaller than four.
+    base, extra = divmod(changes, len(OPERATIONS))
+    counts = dict.fromkeys(OPERATIONS, base)
+    for i in range(extra):
+        counts[OPERATIONS[((batch - 1) * extra + i) % len(OPERATIONS)]] += 1
+    return counts
+
+
+def change_batches(parser, args, key):
+    directory = DATA / "workloads"
+    batches = []
+    remaining = args.rows
+    for b in range(1, args.batches + 1):
+        counts = operation_counts(args.workload, args.changes, b)
+        deletes = counts.get("remove_last", 0) + counts.get("remove_arbitrary", 0)
+        inserts = counts.get("insert_arbitrary", 0)
+        required = deletes + max(counts.get("update", 0), int(inserts > 0))
+        if not args.tpcdi and remaining < required:
+            parser.error(f"Batch {b} needs {required} rows but only {remaining} remain")
+        remaining += inserts - deletes
+        sql = [f"SET VARIABLE benchmark_batch = {b};",
+               f"SELECT IF(count(*) >= {required}, true, "
+               f"error('Batch {b} needs at least {required} remaining rows')) FROM transactions;"]
+        # Delete first, update survivors, then insert. No row is mutated twice.
+        for op in ("remove_last", "remove_arbitrary", "update", "insert_arbitrary"):
+            if not counts.get(op):
+                continue
+            sql.append(f"SET VARIABLE operation_count = {counts[op]};")
+            sql.append(read_sql(parser, directory / f"{op}.sql"))
+            if op == "insert_arbitrary":
+                sql.append(read_sql(parser, directory / ("insert_pk.sql" if key == "pk" else "insert_no_pk.sql")))
+        print(f"Batch {b}:", ", ".join(f"{op}={n}" for op, n in counts.items() if n))
+        batches.append((f"batch{b}", "\n".join(sql) + "\n"))
+    return batches
+
+
 def prepare_input(parser, args, key):
-    updates = args.workload == "amount_updates"
+    artificial = args.workload in WORKLOADS or args.workload == "amount_updates"
     setup = (f"SET VARIABLE benchmark_rows = {args.rows};\n"
              f"SET VARIABLE amount_updates = {args.changes};\n")
     folder = (DATA / args.data).resolve()
@@ -84,31 +125,37 @@ def prepare_input(parser, args, key):
     if args.tpcdi:
         sf = args.sf if args.sf is not None else 3
         data_dir = HERE / "data" / f"sf{sf}"
-        for batch in ((1,) if updates else (1, 2, 3)):
+        for batch in ((1,) if artificial else (1, 2, 3)):
             source = data_dir / f"Batch{batch}" / "CashTransaction.txt"
             if not source.is_file() or source.stat().st_size == 0:
                 parser.error(f"Missing or empty TPC-DI source: {source}")
         print(f"TPC-DI CashTransaction (SF{sf}): {data_dir}")
         path_sql = str(data_dir).replace("'", "''")
         setup += f"SET VARIABLE tpcdi_dir = '{path_sql}';\n"
-        if not updates:
+        if not artificial:
             setup += read_sql(parser, folder / "setup.sql")
             changes = read_sql(parser, folder / "insert.sql")
             return setup, [(f"Batch{b}", f"SET VARIABLE tpcdi_batch = {b};\n" + changes)
                            for b in (2, 3)]
-        print("Batch1 only, with artificial amount updates. --rows is ignored.")
+        print("Batch1 only, with artificial changes. --rows is ignored.")
 
-    if updates:
+    if artificial:
         update_dir = DATA / "amount_updates"
         if args.tpcdi:
             variant = "no_pk" if key == "no-pk" else "pk"
             setup += read_sql(parser, DATA / "tpcdi" / variant / "setup.sql")
         elif key:
-            setup += read_sql(parser, update_dir / "partitioned_setup.sql")
+            initial = (DATA / "workloads/setup.sql" if args.workload in WORKLOADS
+                       else update_dir / "partitioned_setup.sql")
+            setup += read_sql(parser, initial)
             if key == "pk":
                 setup += read_sql(parser, update_dir / "partitioned_pk.sql")
         else:
             setup += read_sql(parser, update_dir / "setup.sql")
+        if args.workload in WORKLOADS:
+            if key == "pk" and args.workload in ("insert_arbitrary", "mix"):
+                setup += "SET VARIABLE next_id = (SELECT COALESCE(MAX(id), 0) + 1 FROM transactions);\n"
+            return setup, change_batches(parser, args, key)
         changes = read_sql(parser, update_dir / ("partitioned_update.sql" if key else "insert.sql"))
         setup += "SELECT IF(count(*) >= getvariable('amount_updates'), true, error('--changes exceeds available rows')) FROM transactions;\n"
     else:
@@ -168,12 +215,12 @@ def main():
     parser.add_argument("--repeats", type=int, default=5)
     parser.add_argument("--data", default="syn", metavar="SOURCE",
                         help="syn (default), tpcdi, or a folder under prepare_data/")
-    parser.add_argument("--workload", choices=("default", "duplicates", "nulls", "amount_updates"),
+    parser.add_argument("--workload", choices=("default", "duplicates", "nulls", "amount_updates", *WORKLOADS),
                         help="Change scenario (default: native batches or synthetic example)")
     parser.add_argument("--rows", type=int, default=10000,
-                        help="Synthetic source rows for --workload amount_updates (default: 10000)")
+                        help="Initial synthetic rows for artificial changes (default: 10000)")
     parser.add_argument("--changes", type=int, default=10,
-                        help="Updated rows per artificial batch for --workload amount_updates (default: 10)")
+                        help="Total operations per artificial batch (default: 10)")
     parser.add_argument("--batches", type=int, default=1,
                         help="Artificial change batches (default: 1)")
     parser.add_argument("--preceding", type=int, default=2,

@@ -60,7 +60,7 @@ def select_input(parser, args, folder):
         return args.key
     if args.key:
         return args.key
-    if args.workload == "amount_updates" and not any((folder / k).is_dir() for k in ("pk", "no_pk")):
+    if args.workload == "amount_updates" and not (folder / "no_pk").is_dir():
         return None  # Preserve the original unpartitioned segment-tree fixtures.
     if args.data == "syn" and args.workload == "default" and (folder / "no_pk").is_dir():
         return "no-pk"
@@ -174,9 +174,7 @@ def prepare_input(parser, args, key):
 
 def query_files(parser, folder, key):
     """Resolve shared query files and discover methods independently per schema."""
-    variant = folder / key.replace("-", "_") if key else folder
-    if key == "pk" and not variant.is_dir():
-        variant = folder  # Original layout uses the root for PK SQL.
+    variant = folder / ("no_pk" if key == "no-pk" else "pk")
     if not variant.is_dir():
         parser.error(f"Missing query folder: {variant}. Add setup.sql and maintenance SQL there.")
 
@@ -189,20 +187,13 @@ def query_files(parser, folder, key):
             parser.error(f"Missing query file: {path}")
         files[name] = path
 
-    methods = {p.stem: p for p in (variant / "maintenance").glob("*.sql")}
-    if variant != folder:
-        # Also accept the original flat no_pk/<method>.sql layout.
-        for path in variant.glob("*.sql"):
-            if path.stem in files:
-                continue
-            if path.stem in methods:
-                parser.error(f"Duplicate method: {path} and {methods[path.stem]}")
-            methods[path.stem] = path
-        baseline = folder / "maintenance/full_recompute.sql"
+    methods = {p.stem: p for p in variant.glob("*.sql") if p.stem not in files}
+    if key == "no-pk":
+        baseline = folder / "pk/full_recompute.sql"
         if baseline.is_file():
             methods.setdefault(baseline.stem, baseline)
     if not methods:
-        parser.error(f"Add at least one SQL file under {variant / 'maintenance'}")
+        parser.error(f"Add at least one SQL file under {variant}")
     return files, [methods[name] for name in sorted(methods)]
 
 

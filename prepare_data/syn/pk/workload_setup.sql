@@ -1,4 +1,4 @@
--- Same rows as no_pk/setup.sql, plus id = rowid + 1 in insertion order.
+-- Same rows as ../no_pk/workload_setup.sql, plus id = rowid + 1 in insertion order.
 -- Start with distinct timestamps and non-NULL amounts so the running SUM
 -- methods can exercise their incremental paths before any changes.
 SET threads = 1;

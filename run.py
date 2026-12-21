@@ -24,7 +24,7 @@ def elapsed_ms(output, marker="REFRESH"):
 
 
 DATA = HERE / "prepare_data"
-OPERATIONS = ("insert_arbitrary", "update", "remove_arbitrary", "remove_last")
+OPERATIONS = ("insert_arbitrary", "update", "remove_arbitrary", "remove_last", "insert_last")
 WORKLOADS = (*OPERATIONS, "mix")
 
 
@@ -91,7 +91,7 @@ def change_batches(parser, args, key):
     for b in range(1, args.batches + 1):
         counts = operation_counts(args.workload, args.changes, b)
         deletes = counts.get("remove_last", 0) + counts.get("remove_arbitrary", 0)
-        inserts = counts.get("insert_arbitrary", 0)
+        inserts = counts.get("insert_arbitrary", 0) + counts.get("insert_last", 0)
         required = deletes + max(counts.get("update", 0), int(inserts > 0))
         if not args.tpcdi and remaining < required:
             parser.error(f"Batch {b} needs {required} rows but only {remaining} remain")
@@ -100,7 +100,7 @@ def change_batches(parser, args, key):
                f"SELECT IF(count(*) >= {required}, true, "
                f"error('Batch {b} needs at least {required} remaining rows')) FROM transactions;"]
         # Delete first, update survivors, then insert. No row is mutated twice.
-        for op in ("remove_last", "remove_arbitrary", "update", "insert_arbitrary"):
+        for op in ("remove_last", "remove_arbitrary", "update", "insert_arbitrary", "insert_last"):
             if not counts.get(op):
                 continue
             sql.append(f"SET VARIABLE operation_count = {counts[op]};")
@@ -143,7 +143,7 @@ def prepare_input(parser, args, key):
             variant = "no_pk" if key == "no-pk" else "pk"
             setup += read_sql(parser, DATA / "tpcdi" / variant / "setup.sql")
         elif key and args.workload in WORKLOADS:
-            setup += read_sql(parser, DATA / "workloads" / key.replace("-", "_") / "setup.sql")
+            setup += read_sql(parser, DATA / "syn" / key.replace("-", "_") / "workload_setup.sql")
         elif key:
             setup += read_sql(parser, update_dir / "partitioned_setup.sql")
             if key == "pk":
@@ -151,7 +151,7 @@ def prepare_input(parser, args, key):
         else:
             setup += read_sql(parser, update_dir / "setup.sql")
         if args.workload in WORKLOADS:
-            if key == "pk" and args.workload in ("insert_arbitrary", "mix"):
+            if key == "pk" and args.workload in ("insert_arbitrary", "insert_last", "mix"):
                 setup += "SET VARIABLE next_id = (SELECT COALESCE(MAX(id), 0) + 1 FROM transactions);\n"
             return setup, change_batches(parser, args, key)
         changes = read_sql(parser, update_dir / ("partitioned_update.sql" if key else "insert.sql"))

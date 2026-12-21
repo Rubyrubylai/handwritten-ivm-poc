@@ -60,9 +60,9 @@ def select_input(parser, args, folder):
         return args.key
     if args.key:
         return args.key
-    if args.workload == "amount_updates" and not (folder / "no_pk").is_dir():
+    if args.workload == "amount_updates" and not (folder / "setup/no_pk.sql").is_file():
         return None  # Preserve the original unpartitioned segment-tree fixtures.
-    if args.data == "syn" and args.workload == "default" and (folder / "no_pk").is_dir():
+    if args.data == "syn" and args.workload == "default" and (folder / "setup/no_pk.sql").is_file():
         return "no-pk"
     return "pk"
 
@@ -85,7 +85,7 @@ def operation_counts(workload, changes, batch):
 
 
 def change_batches(parser, args, key):
-    directory = DATA / "workloads"
+    directory = DATA / "workloads" / key.replace("-", "_")
     batches = []
     remaining = args.rows
     for b in range(1, args.batches + 1):
@@ -105,8 +105,6 @@ def change_batches(parser, args, key):
                 continue
             sql.append(f"SET VARIABLE operation_count = {counts[op]};")
             sql.append(read_sql(parser, directory / f"{op}.sql"))
-            if op == "insert_arbitrary":
-                sql.append(read_sql(parser, directory / ("insert_pk.sql" if key == "pk" else "insert_no_pk.sql")))
         print(f"Batch {b}:", ", ".join(f"{op}={n}" for op, n in counts.items() if n))
         batches.append((f"batch{b}", "\n".join(sql) + "\n"))
     return batches
@@ -144,10 +142,10 @@ def prepare_input(parser, args, key):
         if args.tpcdi:
             variant = "no_pk" if key == "no-pk" else "pk"
             setup += read_sql(parser, DATA / "tpcdi" / variant / "setup.sql")
+        elif key and args.workload in WORKLOADS:
+            setup += read_sql(parser, DATA / "workloads" / key.replace("-", "_") / "setup.sql")
         elif key:
-            initial = (DATA / "workloads/setup.sql" if args.workload in WORKLOADS
-                       else update_dir / "partitioned_setup.sql")
-            setup += read_sql(parser, initial)
+            setup += read_sql(parser, update_dir / "partitioned_setup.sql")
             if key == "pk":
                 setup += read_sql(parser, update_dir / "partitioned_pk.sql")
         else:
@@ -173,27 +171,24 @@ def prepare_input(parser, args, key):
 
 
 def query_files(parser, folder, key):
-    """Resolve shared query files and discover methods independently per schema."""
-    variant = folder / ("no_pk" if key == "no-pk" else "pk")
-    if not variant.is_dir():
-        parser.error(f"Missing query folder: {variant}. Add setup.sql and maintenance SQL there.")
-
-    files = {}
-    for name in ("setup", "delta", "verify"):
-        path = variant / f"{name}.sql"
-        if not path.is_file() and (name != "setup" or key != "no-pk"):
-            path = folder / f"{name}.sql"
+    """Resolve setup/<schema>.sql, shared delta/verify, and maintenance/<schema>/ methods."""
+    schema = "no_pk" if key == "no-pk" else "pk"
+    files = {"setup": folder / "setup" / f"{schema}.sql",
+             "delta": folder / "delta.sql",
+             "verify": folder / "verify.sql"}
+    for path in files.values():
         if not path.is_file():
             parser.error(f"Missing query file: {path}")
-        files[name] = path
 
-    methods = {p.stem: p for p in variant.glob("*.sql") if p.stem not in files}
+    maintenance = folder / "maintenance" / schema
+    methods = {p.stem: p for p in maintenance.glob("*.sql")}
     if key == "no-pk":
-        baseline = folder / "pk/full_recompute.sql"
+        # full_recompute only reads mv_query, so the PK version also works without an id.
+        baseline = folder / "maintenance/pk/full_recompute.sql"
         if baseline.is_file():
             methods.setdefault(baseline.stem, baseline)
     if not methods:
-        parser.error(f"Add at least one SQL file under {variant}")
+        parser.error(f"Add at least one SQL file under {maintenance}")
     return files, [methods[name] for name in sorted(methods)]
 
 

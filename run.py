@@ -49,8 +49,8 @@ def select_input(parser, args, folder):
         args.data = "tpcdi"
     args.tpcdi = args.data == "tpcdi"
     args.workload = args.workload or "default"
-    if args.workload in ("duplicates", "nulls"):
-        required = "no-pk" if args.workload == "duplicates" else "pk"
+    if args.workload in ("duplicates", "identical", "nulls"):
+        required = "pk" if args.workload == "nulls" else "no-pk"
         if args.data != "syn" or args.key not in (None, required):
             parser.error(f"--workload {args.workload} requires --data syn --key {required}")
         return required
@@ -157,8 +157,8 @@ def prepare_input(parser, args, key):
         changes = read_sql(parser, update_dir / ("partitioned_update.sql" if key else "insert.sql"))
         setup += "SELECT IF(count(*) >= getvariable('amount_updates'), true, error('--changes exceeds available rows')) FROM transactions;\n"
     else:
-        if args.workload == "duplicates":
-            folder /= "duplicates"
+        if args.workload in ("duplicates", "identical"):
+            folder /= args.workload
         initial = "setup_null.sql" if args.workload == "nulls" else "setup.sql"
         setup += read_sql(parser, folder / initial)
         changes = read_sql(parser, folder / "insert.sql")
@@ -201,7 +201,7 @@ def main():
     parser.add_argument("--repeats", type=int, default=5)
     parser.add_argument("--data", default="syn", metavar="SOURCE",
                         help="syn (default), tpcdi, or a folder under prepare_data/")
-    parser.add_argument("--workload", choices=("default", "duplicates", "nulls", "amount_updates", *WORKLOADS),
+    parser.add_argument("--workload", choices=("default", "duplicates", "identical", "nulls", "amount_updates", *WORKLOADS),
                         help="Change scenario (default: native batches or synthetic example)")
     parser.add_argument("--rows", type=int, default=10000,
                         help="Initial synthetic rows for artificial changes (default: 10000)")

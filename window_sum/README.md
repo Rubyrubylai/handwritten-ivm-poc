@@ -94,6 +94,19 @@ Each cell is the median maintenance time (ms) over 3 repeats. Batches are cumula
 | openivm_append | 34.044 | 28.014 | 25.909 | 26.724 | 27.360 |
 | openivm_recompute | 29.327 | 16.361 | 15.095 | 16.723 | 15.806 |
 
+#### insert_last
+
+| Method | batch1 (ms) | batch2 (ms) | batch3 (ms) | batch4 (ms) | batch5 (ms) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| affected_update_delete_than_insert | 17.944 | 15.453 | 13.663 | 14.081 | 11.416 |
+| affected_update_incremental | 32.215 | 13.998 | 12.477 | 13.295 | 11.680 |
+| affected_update_insert_update | 8.445 | 10.290 | 8.923 | 10.270 | 7.739 |
+| affected_update_prefix_asof | 26.786 | 32.789 | 27.874 | 30.679 | 24.042 |
+| affected_update_range_join | 43.054 | 31.936 | 27.156 | 29.824 | 23.332 |
+| full_recompute | 425.972 | 414.897 | 411.247 | 437.444 | 420.913 |
+| openivm_append | 22.286 | 10.798 | 10.042 | 11.008 | 9.271 |
+| openivm_recompute | 10.757 | 14.969 | 12.448 | 13.911 | 9.704 |
+
 #### update
 
 | Method | batch1 (ms) | batch2 (ms) | batch3 (ms) | batch4 (ms) | batch5 (ms) |
@@ -160,6 +173,15 @@ Theses two are the same.
 | full_recompute | 521.548 | 488.795 | 461.043 | 481.686 | 495.145 |
 | openivm_append | 22.670 | 21.477 | 23.109 | 21.435 | 21.790 |
 | openivm_recompute | 18.504 | 15.430 | 16.591 | 14.122 | 15.438 |
+
+#### insert_last
+
+| Method | batch1 (ms) | batch2 (ms) | batch3 (ms) | batch4 (ms) | batch5 (ms) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| affected_update_delete_than_insert | 15.179 | 16.307 | 13.578 | 15.081 | 11.249 |
+| full_recompute | 457.382 | 499.923 | 448.435 | 463.048 | 446.618 |
+| openivm_append | 10.385 | 8.855 | 8.078 | 8.768 | 8.088 |
+| openivm_recompute | 11.122 | 16.074 | 13.816 | 15.217 | 10.491 |
 
 #### update
 

@@ -79,7 +79,7 @@ python3 run.py --query window_sum --data tpcdi --sf 50 --key <pk|no-pk> --worklo
 
 Each cell is the median maintenance time (ms) over 3 repeats. Batches are cumulative: batch k runs on the result of batches 1..k-1.
 
-### primary / unique key
+### primary key without index on mv
 
 #### insert_arbitrary
 
@@ -158,6 +158,88 @@ Each cell is the median maintenance time (ms) over 3 repeats. Batches are cumula
 | full_recompute | 571.521 | 534.669 | 509.314 | 509.333 | 570.785 |
 | openivm_append | 31.482 | 17.879 | 18.769 | 22.883 | 23.345 |
 | openivm_recompute | 21.825 | 13.801 | 14.038 | 12.726 | 17.394 |
+
+### primary key
+
+Same runs as above, with `ALTER TABLE mv ADD PRIMARY KEY (id);` at the end of `setup/pk.sql`.
+
+#### insert_arbitrary
+
+| Method | batch1 (ms) | batch2 (ms) | batch3 (ms) | batch4 (ms) | batch5 (ms) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| affected_update_delete_than_insert | 26.018 | 20.719 | 19.464 | 19.447 | 19.867 |
+| affected_update_incremental | 24.920 | 14.597 | 14.818 | 14.905 | 14.267 |
+| affected_update_insert_update | 17.510 | 13.880 | 18.564 | 12.862 | 14.600 |
+| affected_update_prefix_asof | 50.221 | 36.505 | 34.403 | 35.681 | 35.364 |
+| affected_update_range_join | 46.369 | 40.071 | 48.050 | 47.240 | 38.172 |
+| full_recompute | 9042.933 | 8937.221 | 9177.674 | 9503.829 | 9269.245 |
+| openivm_append | 40.924 | 28.249 | 30.488 | 27.898 | 27.374 |
+| openivm_recompute | 27.224 | 20.622 | 22.481 | 17.542 | 20.729 |
+
+#### insert_last
+
+| Method | batch1 (ms) | batch2 (ms) | batch3 (ms) | batch4 (ms) | batch5 (ms) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| affected_update_delete_than_insert | 17.196 | 22.172 | 18.804 | 19.495 | 14.536 |
+| affected_update_incremental | 19.068 | 18.706 | 17.414 | 15.406 | 15.050 |
+| affected_update_insert_update | 21.305 | 14.947 | 11.881 | 12.671 | 10.124 |
+| affected_update_prefix_asof | 41.536 | 42.378 | 36.293 | 42.338 | 30.443 |
+| affected_update_range_join | 33.326 | 46.052 | 36.187 | 38.245 | 30.816 |
+| full_recompute | 9059.029 | 10661.821 | 9367.017 | 9294.248 | 8878.994 |
+| openivm_append | 21.646 | 14.789 | 14.109 | 14.230 | 12.015 |
+| openivm_recompute | 19.365 | 25.457 | 20.197 | 26.620 | 15.272 |
+
+#### update
+
+| Method | batch1 (ms) | batch2 (ms) | batch3 (ms) | batch4 (ms) | batch5 (ms) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| affected_update_delete_than_insert | 24.427 | 19.256 | 25.547 | 20.320 | 20.159 |
+| affected_update_incremental | 37.419 | 18.519 | 28.985 | 23.825 | 21.091 |
+| affected_update_insert_update | 31.426 | 15.737 | 19.550 | 15.957 | 17.657 |
+| affected_update_prefix_asof | 63.590 | 54.352 | 54.689 | 49.978 | 48.887 |
+| affected_update_range_join | 73.790 | 43.935 | 48.996 | 44.499 | 50.719 |
+| full_recompute | 9557.524 | 9487.336 | 9400.032 | 9176.380 | 9091.713 |
+| openivm_append | 25.029 | 24.810 | 28.143 | 31.436 | 26.851 |
+| openivm_recompute | 24.163 | 21.865 | 25.550 | 22.943 | 22.064 |
+
+#### remove_arbitrary
+
+| Method | batch1 (ms) | batch2 (ms) | batch3 (ms) | batch4 (ms) | batch5 (ms) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| affected_update_delete_than_insert | 17.556 | 15.427 | 18.206 | 19.648 | 18.795 |
+| affected_update_incremental | 12.130 | 10.951 | 11.915 | 12.913 | 12.288 |
+| affected_update_insert_update | 25.022 | 13.876 | 14.956 | 15.860 | 15.789 |
+| affected_update_prefix_asof | 70.629 | 45.063 | 41.919 | 50.921 | 48.504 |
+| affected_update_range_join | 36.896 | 33.199 | 35.919 | 39.995 | 38.142 |
+| full_recompute | 8900.030 | 8729.557 | 8766.262 | 8756.505 | 8761.926 |
+| openivm_append | 20.662 | 20.589 | 22.476 | 23.640 | 23.911 |
+| openivm_recompute | 18.439 | 16.638 | 19.358 | 20.922 | 18.945 |
+
+#### remove_last
+
+| Method | batch1 (ms) | batch2 (ms) | batch3 (ms) | batch4 (ms) | batch5 (ms) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| affected_update_delete_than_insert | 17.536 | 14.385 | 16.487 | 10.388 | 18.187 |
+| affected_update_incremental | 30.215 | 10.756 | 12.253 | 9.564 | 12.009 |
+| affected_update_insert_update | 11.730 | 10.577 | 11.447 | 7.962 | 13.425 |
+| affected_update_prefix_asof | 49.037 | 32.500 | 36.291 | 22.872 | 43.879 |
+| affected_update_range_join | 34.474 | 27.651 | 29.790 | 21.242 | 32.535 |
+| full_recompute | 8765.958 | 8695.391 | 8884.802 | 8707.911 | 8720.794 |
+| openivm_append | 32.718 | 19.577 | 21.081 | 13.963 | 26.039 |
+| openivm_recompute | 18.152 | 16.731 | 18.762 | 10.836 | 23.425 |
+
+#### mix
+
+| Method | batch1 (ms) | batch2 (ms) | batch3 (ms) | batch4 (ms) | batch5 (ms) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| affected_update_delete_than_insert | 17.435 | 15.629 | 16.406 | 15.658 | 20.115 |
+| affected_update_incremental | 16.641 | 16.358 | 16.597 | 15.914 | 18.676 |
+| affected_update_insert_update | 25.329 | 14.772 | 15.379 | 14.753 | 14.058 |
+| affected_update_prefix_asof | 41.637 | 37.743 | 40.711 | 39.220 | 42.671 |
+| affected_update_range_join | 63.469 | 41.135 | 41.358 | 39.401 | 43.428 |
+| full_recompute | 8819.675 | 8747.790 | 8722.664 | 8708.430 | 8696.016 |
+| openivm_append | 21.376 | 20.559 | 22.086 | 19.690 | 25.563 |
+| openivm_recompute | 17.914 | 16.810 | 18.614 | 15.900 | 21.742 |
 
 ### no primary / unique key
 If there is no primary / unique key, we cannot distinguish insert and update.

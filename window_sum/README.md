@@ -79,6 +79,32 @@ python3 run.py --query window_sum --data tpcdi --sf 50 --key <pk|no-pk> --worklo
 
 Each cell is the median maintenance time (ms) over 3 repeats. Batches are cumulative: batch k runs on the result of batches 1..k-1.
 
+### Comparison across schemas
+
+#### Comparison: insert_arbitrary
+
+![insert_arbitrary: maintenance time by method and schema](images/schema_comparison_insert_arbitrary.png)
+
+#### Comparison: insert_last
+
+![insert_last: maintenance time by method and schema](images/schema_comparison_insert_last.png)
+
+#### Comparison: update
+
+![update: maintenance time by method and schema](images/schema_comparison_update.png)
+
+#### Comparison: remove_arbitrary
+
+![remove_arbitrary: maintenance time by method and schema](images/schema_comparison_remove_arbitrary.png)
+
+#### Comparison: remove_last
+
+![remove_last: maintenance time by method and schema](images/schema_comparison_remove_last.png)
+
+#### Comparison: mix
+
+![mix: maintenance time by method and schema](images/schema_comparison_mix.png)
+
 ### primary key without index on mv
 
 #### insert_arbitrary
